@@ -4,6 +4,16 @@ Rust port of [fsv](https://fsv.sourceforge.net/) ([mcuelenaere/fsv](https://gith
 
 The original is LGPL-2.1. This port follows that.
 
+## Install on Ubuntu
+
+For Ubuntu 22.04, 24.04, 26.04, and 26.10, from [ppa:odofad/experimental](https://launchpad.net/~odofad/+archive/ubuntu/experimental):
+
+```
+sudo add-apt-repository ppa:odofad/experimental
+sudo apt update
+sudo apt install fsv-rs
+```
+
 ## Plan
 
 The Bevy app stays. Scanner, window, camera, and both layouts stay in the tree. We do not start over.
