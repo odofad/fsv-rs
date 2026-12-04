@@ -453,7 +453,7 @@ const SPACING_W: f64 = 512.0;
 const SPACING_D: f64 = 2048.0;
 
 fn tv_leaf_height(node: &Node) -> f64 {
-    let raw = represented_bytes(node).max(64.0).sqrt();
+    let raw = represented_bytes(node).sqrt();
     tall_file_cap(raw)
 }
 
@@ -511,9 +511,10 @@ fn tv_leaf(node: &Node, spot: &LeafSpot, shape: LeafShape, grow: Grow, out: &mut
     });
 }
 
+/// treev_init_recursive: max(64, own size), plus everything below for a
+/// directory. subtree_size includes the node itself; the C's does not.
 fn represented_bytes(node: &Node) -> f64 {
-    // TreeV leaf height. subtree_size already includes this node.
-    (node.subtree_size.max(node.size).max(64)) as f64
+    (node.size.max(64) + node.subtree_size.saturating_sub(node.size)) as f64
 }
 
 #[cfg(test)]
@@ -535,5 +536,19 @@ mod tests {
         let heights: Vec<f64> = [64, 1024, 2560].map(|b| tv_leaf_height(&file(b))).to_vec();
         assert_eq!(heights, vec![8.0, 32.0, 2560f64.sqrt()], "sqrt(bytes), as treev_init_recursive");
         assert_eq!(tv_leaf_height(&file(1_000_000_000)), 2.4 * LEAF);
+    }
+
+    /// treev_init_recursive: a directory's leaf is sqrt(max(64, own size) +
+    /// everything below it). The 64-byte floor applies to its own size only.
+    #[test]
+    fn a_closed_directory_counts_its_own_size_then_its_contents() {
+        let mut dir = Node::new("d".into(), "d".into(), NodeType::Directory);
+        dir.expanded = false;
+        dir.size = 0;
+        dir.subtree_size = 9100;
+        assert_eq!(tv_leaf_height(&dir), 9164f64.sqrt());
+        dir.size = 4096;
+        dir.subtree_size = 4096 + 9100;
+        assert_eq!(tv_leaf_height(&dir), 13196f64.sqrt());
     }
 }

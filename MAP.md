@@ -134,9 +134,10 @@ Matches the C:
 
 - Child platforms (3.8, fixed): each platform is shaped at the radius treev_arrange estimates from its parents' estimated depths, and drawn at the radius their real depths give, as in the C. Every platform, leaf position and +x direction, and every wire where nothing is opening, now matches in all five fixtures.
 
+- Directory leaf height (3.9, fixed): `sqrt(max(64, own) + subtree)`, as treev_init_recursive. Every leaf height in the five fixtures matches through the Tall files cap.
+
 Differs from the C (port-strategy Phase 3):
 
-- **3.9** A directory's leaf height. The C takes `sqrt(max(64, own) + subtree)`, the port `sqrt(max(64, own + subtree))`. Example: `small` `root/src`, C 95.73, port 95.39.
 - **3.10** A directory that is opening. The C draws no wires into it, and the parent's arc spans only children that are fully open. It also keeps the flat tile under the shrinking leaf. The port draws a stem into it, counts it in the arc, and has no tile.
 
 Kept on purpose (README Exceptions), recorded by tests that show both values:
