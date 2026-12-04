@@ -42,6 +42,9 @@ pub enum Mounts {
 }
 
 pub fn scan(root: &Path, mounts: Mounts) -> Result<Node, std::io::Error> {
+    // The real path, as scanfs.c gets it from getcwd after chdir: "." and
+    // ".." get their names, and every path in the tree is absolute.
+    let root = &std::fs::canonicalize(root)?;
     let mut nodes: HashMap<PathBuf, Node> = HashMap::new();
 
     let walk = WalkDir::new(root).sort(true);
@@ -175,5 +178,13 @@ mod tests {
         assert!(stay.find(mount).expect("the mount point is listed").children.is_empty());
         let cross = scan(top, Mounts::Cross).expect("scan /dev");
         assert!(!cross.find(mount).expect("listed").children.is_empty(), "/dev/pts holds at least ptmx");
+    }
+
+    #[test]
+    fn the_root_has_its_real_name_and_path() {
+        let root = scan(Path::new("tests/c-reference/upstream/.."), Mounts::Stay).expect("scan");
+        assert_eq!(root.name, "c-reference");
+        assert!(root.path.is_absolute());
+        assert!(root.children.iter().all(|c| c.path.starts_with(&root.path)));
     }
 }

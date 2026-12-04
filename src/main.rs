@@ -95,6 +95,28 @@ struct AppState {
     dirty: bool,
 }
 
+impl AppState {
+    fn new(root: node::Node, mode: layout::LayoutMode, mounts: scan::Mounts) -> Self {
+        AppState {
+            nav: nav::Nav::new(root.path.clone()),
+            root_input: root.path.display().to_string(),
+            root,
+            mode,
+            hovered: None,
+            paint: Paint::Type,
+            frame: 36.0,
+            focus: Vec3::ZERO,
+            frame_pending: true,
+            props: None,
+            root_error: String::new(),
+            deploys: Vec::new(),
+            unit: 1.0,
+            mounts,
+            dirty: true,
+        }
+    }
+}
+
 fn main() {
     let args = Args::parse();
 
@@ -108,27 +130,10 @@ fn main() {
 
             let mode = if args.treev { layout::LayoutMode::TreeV } else { layout::LayoutMode::MapV };
 
-            let root_input = root.path.display().to_string();
             App::new()
                 .add_plugins(DefaultPlugins)
                 .add_plugins(EguiPlugin)
-                .insert_resource(AppState {
-                    nav: nav::Nav::new(root.path.clone()),
-                    root,
-                    mode,
-                    hovered: None,
-                    paint: Paint::Type,
-                    frame: 36.0,
-                    focus: Vec3::ZERO,
-                    frame_pending: true,
-                    props: None,
-                    root_input,
-                    root_error: String::new(),
-                    deploys: Vec::new(),
-                    unit: 1.0,
-                    mounts,
-                    dirty: true,
-                })
+                .insert_resource(AppState::new(root, mode, mounts))
                 .add_systems(Startup, setup)
                 .add_systems(
                     Update,

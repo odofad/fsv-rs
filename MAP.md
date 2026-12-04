@@ -130,6 +130,8 @@ Matches the C:
 
 - Mounts (3.6, README exception "One file system"): the scan stays on the root's file system and shows a mount point as an empty directory. `--cross-mounts` gives scanfs.c's behaviour.
 
+- Small ones (3.7, fixed): a click on a file starts no open animation, and the root is scanned by its real path, as scanfs.c does, so `.` and `..` have names.
+
 Differs from the C (port-strategy Phase 3):
 
 - **3.8** A child platform's arc width. `treev_arrange` shapes it at the radius the parent's estimated depth gives (`treev_reshape_platform`). `treev_build_dir` rewrites the parent's depth only afterwards, during the first draw. The port uses the final depth for both. Example: `small` `root/docs`, C 4.9059 degrees, port 4.8171. Every angle that follows from it moves too: sibling platforms, their leaves, the wire arcs. In `wide` the angles are off by up to 1.44 degrees, and each of the 30 narrower platforms needs one more row of leaves, 384 deeper.

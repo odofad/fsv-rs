@@ -41,6 +41,9 @@ pub struct DeployAnim {
 }
 
 pub fn start_deploy(state: &mut AppState, path: &Path, open: bool) {
+    if !state.root.find(path).is_some_and(crate::node::Node::is_dir) {
+        return;
+    }
     let to = if open { 1.0 } else { 0.0 };
     if !matches!(state.mode, layout::LayoutMode::TreeV) {
         state.root.set_expanded(path, open);
@@ -90,4 +93,36 @@ pub fn step_deploy(time: Res<Time>, mut state: ResMut<AppState>) {
         }
     }
     state.dirty = true;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::node::{Node, NodeType};
+
+    fn state() -> AppState {
+        let mut root = Node::new("root".into(), "root".into(), NodeType::Directory);
+        let mut dir = Node::new("dir".into(), "root/dir".into(), NodeType::Directory);
+        dir.expanded = false;
+        dir.deployment = 0.0;
+        let mut file = Node::new("file".into(), "root/file".into(), NodeType::File);
+        file.expanded = false;
+        file.deployment = 0.0;
+        root.children.extend([dir, file]);
+        AppState::new(root, layout::LayoutMode::TreeV, crate::scan::Mounts::Stay)
+    }
+
+    #[test]
+    fn a_file_does_not_animate() {
+        let mut state = state();
+        start_deploy(&mut state, Path::new("root/file"), true);
+        assert!(state.deploys.is_empty(), "nothing to open");
+    }
+
+    #[test]
+    fn a_closed_directory_eases_open() {
+        let mut state = state();
+        start_deploy(&mut state, Path::new("root/dir"), true);
+        assert_eq!(state.deploys.len(), 1);
+    }
 }
