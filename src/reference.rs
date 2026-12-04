@@ -222,7 +222,8 @@ impl Report {
 struct Treev {
     platforms: HashMap<String, ArcGeom>,
     branches: HashMap<String, Vec<ArcGeom>>,
-    leaves: HashMap<String, BoxGeom>,
+    /// Every box for a path: an opening directory has its flat tile and its shrinking block.
+    leaves: HashMap<String, Vec<BoxGeom>>,
 }
 
 fn treev(root: &Node) -> Treev {
@@ -236,7 +237,10 @@ fn treev(root: &Node) -> Treev {
             platforms.insert(key(&arc.path), arc);
         }
     }
-    let leaves = placed.boxes.into_iter().map(|b| (key(&b.path), b)).collect();
+    let mut leaves: HashMap<String, Vec<BoxGeom>> = HashMap::new();
+    for b in placed.boxes {
+        leaves.entry(key(&b.path)).or_default().push(b);
+    }
     Treev { platforms, branches, leaves }
 }
 
@@ -332,7 +336,7 @@ fn check_treev_leaf_positions(name: &str) {
     let port = treev(&root);
     let mut report = Report::default();
     for (path, want) in exp.all("treev_leaf") {
-        let Some(leaf) = port.leaves.get(path) else {
+        let Some(boxes) = port.leaves.get(path) else {
             report.note(format!("{path}: C has a leaf, the port does not"));
             continue;
         };
@@ -340,14 +344,19 @@ fn check_treev_leaf_positions(name: &str) {
             report.note(format!("{path}: no C parent platform"));
             continue;
         };
-        let (x, y) = (f64::from(leaf.x), f64::from(leaf.y));
-        report.near(&format!("{path} radius"), x.hypot(y), r, 0.05);
-        report.near_angle(&format!("{path} angle"), y.atan2(x).to_degrees(), theta, 1e-3);
+        for leaf in boxes {
+            let (x, y) = (f64::from(leaf.x), f64::from(leaf.y));
+            report.near(&format!("{path} radius"), x.hypot(y), r, 0.05);
+            report.near_angle(&format!("{path} angle"), y.atan2(x).to_degrees(), theta, 1e-3);
+        }
         if let Some(top) = exp.one("treev_top", path) {
             let edge = (top[2] - top[0]).hypot(top[3] - top[1]);
             // A leaf inside a directory that is still opening is drawn smaller by the
             // same factor the port keeps in `grow`.
-            report.near(&format!("{path} edge"), f64::from(leaf.width * leaf.grow), edge, 0.05);
+            let edges: Vec<f64> = boxes.iter().map(|b| f64::from(b.width * b.grow)).collect();
+            if !edges.iter().any(|e| (e - edge).abs() <= 0.05) {
+                report.note(format!("{path} edge: port {edges:?}, C {edge:.4}"));
+            }
         }
     }
     for path in port.leaves.keys() {
@@ -366,11 +375,10 @@ fn check_treev_leaf_orientation(name: &str) {
     let port = treev(&root);
     let mut report = Report::default();
     for (path, top) in exp.all("treev_top") {
-        let Some(leaf) = port.leaves.get(path) else { continue };
         let want = (top[3] - top[1]).atan2(top[2] - top[0]).to_degrees();
-        let got = f64::from(leaf.yaw).to_degrees();
-        let off = (got - want + 540.0).rem_euclid(360.0) - 180.0;
-        report.near(&format!("{path} +x direction"), off, 0.0, 1e-3);
+        for leaf in port.leaves.get(path).into_iter().flatten() {
+            report.near_angle(&format!("{path} +x direction"), f64::from(leaf.yaw).to_degrees(), want, 1e-3);
+        }
     }
     report.finish(&format!("treev leaf orientation {name}"));
 }
@@ -384,13 +392,18 @@ fn check_treev_leaf_heights(name: &str) {
     let port = treev(&root);
     let mut report = Report::default();
     for (path, want) in exp.all("treev_leaf") {
-        let Some(leaf) = port.leaves.get(path) else { continue };
+        let Some(boxes) = port.leaves.get(path) else { continue };
         let c_height = want[2];
         let platform = exp.one("treev_platform", path);
-        let expect = match platform {
-            Some(p) if p[7] < 1.0 - 1e-6 => layout::tall_file_cap(c_height) * (1.0 - p[7]),
-            Some(_) => C_FLAT_LEAF_HEIGHT,
-            None => layout::tall_file_cap(c_height),
+        // An open directory shows its tile; any other leaf its block.
+        let (tile, expect) = match platform {
+            Some(p) if p[7] < 1.0 - 1e-6 => (false, layout::tall_file_cap(c_height) * (1.0 - p[7])),
+            Some(_) => (true, C_FLAT_LEAF_HEIGHT),
+            None => (false, layout::tall_file_cap(c_height)),
+        };
+        let Some(leaf) = boxes.iter().find(|b| b.x_mark == tile) else {
+            report.note(format!("{path}: no {} in the port", if tile { "tile" } else { "block" }));
+            continue;
         };
         report.near(&format!("{path} height (C {c_height:.2})"), f64::from(leaf.height), expect, 0.01);
     }
@@ -468,7 +481,7 @@ per_fixture! { check_treev_leaf_positions:
     treev_leaf_positions_home = "home";
     treev_leaf_positions_deep = "deep";
     treev_leaf_positions_wide = "wide";
-    treev_leaf_positions_half = "half", ignore = "port-strategy 3.10: an opening directory keeps its flat tile in the C";
+    treev_leaf_positions_half = "half";
 }
 
 per_fixture! { check_treev_leaf_orientation:
@@ -492,7 +505,7 @@ per_fixture! { check_treev_wires:
     treev_wires_home = "home";
     treev_wires_deep = "deep";
     treev_wires_wide = "wide";
-    treev_wires_half = "half", ignore = "port-strategy 3.10: no wire into an opening directory";
+    treev_wires_half = "half";
 }
 
 /// README exception "Tall files", recorded: the C height and the port's,
@@ -565,7 +578,7 @@ fn treev_open_and_closed_directories() {
         assert!(!port.leaves.contains_key(hidden), "{hidden} is inside a closed directory");
     }
     assert!(port.platforms.contains_key("root/docs") && !port.platforms.contains_key("root/src"));
-    assert!(port.leaves["root/docs"].x_mark, "an open directory leaves its tile on the parent");
+    assert!(port.leaves["root/docs"].iter().all(|b| b.x_mark), "an open directory leaves its tile on the parent");
 }
 
 /// The first view frames the root platform, not the empty core ring.

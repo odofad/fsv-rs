@@ -295,6 +295,11 @@ const PLATFORM_H: f64 = 320.0;
 
 const BRANCH_H: f64 = 48.0;
 
+/// An open directory whose deployment has reached 1, as DIR_EXPANDED in common.h.
+fn fully_open(node: &Node) -> bool {
+    node.is_dir() && node.expanded && f64::from(node.deployment) > 1.0 - 1e-6
+}
+
 /// treev_draw_recursive for one open directory: platform, wire in, leaves,
 /// open subdirectories, wire out. `r0` is where it is drawn; `r0_est` where
 /// treev_arrange shaped it.
@@ -305,10 +310,16 @@ fn tv_emit(node: &Node, r0: f64, r0_est: f64, abs_deg: f64, z0: f64, grow: Grow,
     let depth = tv_rows_depth(n, r0, arc);
     let p = Platform { node, r0, r0_est, est_depth, abs_deg, z0, depth, arc, grow };
     tv_platform(&p, out);
-    tv_inbranch(&p, out);
+    // Wires only once the directory is fully open, as in treev_draw_recursive.
+    let wired = fully_open(node);
+    if wired {
+        tv_inbranch(&p, out);
+    }
     let leaf_at = tv_build_dir(&p, out);
     if let Some((first, last)) = tv_subdirs(&p, &leaf_at, out) {
-        tv_outbranch(&p, first, last, out);
+        if wired {
+            tv_outbranch(&p, first, last, out);
+        }
     }
 }
 
@@ -353,12 +364,14 @@ fn tv_build_dir(p: &Platform, out: &mut TreevOut) -> Vec<(std::path::PathBuf, [f
             idx -= 1;
             let child = kids[idx];
             let open_dir = child.is_dir() && child.expanded;
-            let partial = open_dir && (child.deployment as f64) < 0.98;
+            let partial = open_dir && !fully_open(child);
             let spot =
                 LeafSpot { r0: p.r0, distance: pos_r - p.r0, theta_deg: p.abs_deg + theta, z0: p.z0 + PLATFORM_H };
             if partial {
                 let factor = (1.0 - child.deployment as f64).clamp(0.05, 1.0);
-                tv_leaf(child, &spot, LeafShape::Shrinking(factor), None, out);
+                // treev_build_dir's flat tile stays under the block that shrinks into the platform.
+                tv_leaf(child, &spot, LeafShape::Opened, p.grow, out);
+                tv_leaf(child, &spot, LeafShape::Shrinking(factor), p.grow, out);
             } else {
                 let shape = if open_dir { LeafShape::Opened } else { LeafShape::Full };
                 tv_leaf(child, &spot, shape, p.grow, out);
@@ -405,9 +418,13 @@ fn tv_subdirs(p: &Platform, leaf_at: &[(std::path::PathBuf, [f32; 3])], out: &mu
         let w = ca.max(cs) * (child.deployment as f64);
         let rel = cursor + 0.5 * w;
         cursor += w;
-        first = Some(first.unwrap_or(rel));
-        last = Some(rel);
-        let child_grow = if (child.deployment as f64) < 0.98 {
+        // The arc spans only children that are fully open: treev_draw_recursive
+        // reports those.
+        if fully_open(child) {
+            first = Some(first.unwrap_or(rel));
+            last = Some(rel);
+        }
+        let child_grow = if !fully_open(child) {
             leaf_at.iter().find(|(path, _)| path == &child.path).map(|(_, anchor)| (child.deployment, *anchor))
         } else {
             p.grow
@@ -501,7 +518,8 @@ fn tv_leaf(node: &Node, spot: &LeafSpot, shape: LeafShape, grow: Grow, out: &mut
         floor: false,
         slant_x: 0.0,
         slant_y: 0.0,
-        folder: collapsed_dir && !x_mark,
+        // treev_draw_recursive draws the folder on a block that is shrinking too.
+        folder: (collapsed_dir || matches!(shape, LeafShape::Shrinking(_))) && !x_mark,
         label: full && !x_mark && !node.name.is_empty(),
         x_mark,
         yaw: theta as f32,

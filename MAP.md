@@ -136,9 +136,10 @@ Matches the C:
 
 - Directory leaf height (3.9, fixed): `sqrt(max(64, own) + subtree)`, as treev_init_recursive. Every leaf height in the five fixtures matches through the Tall files cap.
 
+- Opening directories (3.10, fixed): no wires into a directory until it is fully open, the parent's arc spans only fully open children, and the flat tile stays under the shrinking block, which carries the folder outline, as treev_draw_recursive draws it.
+
 Differs from the C (port-strategy Phase 3):
 
-- **3.10** A directory that is opening. The C draws no wires into it, and the parent's arc spans only children that are fully open. It also keeps the flat tile under the shrinking leaf. The port draws a stem into it, counts it in the arc, and has no tile.
 
 Kept on purpose (README Exceptions), recorded by tests that show both values:
 
