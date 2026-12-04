@@ -1,6 +1,6 @@
 # fsv-rs
 
-Rust port of [fsv](https://fsv.sourceforge.net/) ([mcuelenaere/fsv](https://github.com/mcuelenaere/fsv)). Ubuntu 24.04 and up. Bevy / wgpu, so the window is Vulkan.
+Rust port of [fsv](https://fsv.sourceforge.net/) ([mcuelenaere/fsv](https://github.com/mcuelenaere/fsv)). Ubuntu 22.04 and up. Bevy / wgpu, so the window is Vulkan.
 
 Code rules are in [docs/coding-rulebook.md](docs/coding-rulebook.md).
 
@@ -18,6 +18,16 @@ For Ubuntu 22.04, 24.04, 26.04, and 26.10, from [ppa:odofad/experimental](https:
 sudo add-apt-repository ppa:odofad/experimental
 sudo apt update
 sudo apt install fsv-rs
+```
+
+## Build from source
+
+Rust 1.88 or newer, and on Ubuntu:
+
+```
+sudo apt install pkg-config libasound2-dev libudev-dev
+cargo build --release
+cargo test
 ```
 
 ## Plan
@@ -76,13 +86,13 @@ Same order as the list above. Each function that already has Rust code gets the 
 
 ### 4. Then the rest
 
-Camera framing, color modes, names on the faces, open/close motion. DiscV last. A `.deb` only after the numbers match.
+Camera framing, color modes, names on the faces, open/close motion. DiscV last. The PPA stays experimental until the numbers match.
 
 ## Exceptions
 
 These stay written down so they are not "fixed" by accident.
 
-- **Tall files.** `leaf.height = sqrt(size)` is the formula. On a modern disk that makes a gigabyte file about a hundred times the platform, and the tree disappears. The port keeps the order of `sqrt` and stops at 2.4 leaf-edges. The fixture records both the raw value and the capped value.
+- **Tall files.** `leaf.height = sqrt(size)` is the formula. On a modern disk that makes a gigabyte file about a hundred times the platform, and the tree disappears. The port keeps the order of `sqrt` and stops at 2.4 leaf-edges. The fixture is to record both the raw value and the capped value (port-strategy Phase 1).
 - **Platform floor.** The C platform is 158.2 tall. The port uses 320 so the slab still reads when the camera goes under it.
 - **Branch height.** The C branch is a flat quad on z = 0, 256 wide. The port gives it 48 of height so the wire is not a sheet.
 - **Age colors.** Default in `color.c` is by type. Age is a switch. Directories keep the type color. The one-week window paints an old archive one color, so the rainbow runs from the oldest file in the tree to the newest. That difference is recorded, not hidden.
@@ -93,7 +103,7 @@ These stay written down so they are not "fixed" by accident.
 
 ## Out of scope until the numbers match
 
-More spacing, thicker wires, new camera moves, and packaging.
+More spacing, thicker wires, new camera moves, and packaging beyond the experimental PPA.
 
 ## Extended features
 

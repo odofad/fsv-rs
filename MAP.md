@@ -84,7 +84,9 @@ Distance comes from `field_distance`: the target should fill the view. MapV uses
 
 `camera_look_at` flies to a node. `camera_birdseye_view` saves the camera, goes up, and restores it. `camera_dolly` and `camera_revolve` are the manual moves. Scrollbars exist. DiscV scrollbar code is empty.
 
-TreeV leaf yaw is a small fraction of where the leaf sits in its parent's arc. Platform yaw is `-0.125 * (theta - 90)`.
+TreeV camera heading (`treev_camera_theta`, `camera_treev_lpan_look_at`): at a leaf it is `-15 * leaf.theta / platform.arc_width`, a small fraction of where the leaf sits in its parent's arc. At a platform it is `-0.125 * (target theta - 90)`. So the camera swings only a little as it moves round the tree.
+
+Those are camera headings, not leaf rotations. A leaf turns by its full angle: `treev_gldraw_leaf` rotates its corners by `leaf.theta` inside the platform, and the platform is turned by `platform.theta` with `glRotated`, so a leaf's edges run along and across the radius.
 
 ## 5. Color
 

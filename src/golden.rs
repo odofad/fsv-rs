@@ -24,12 +24,12 @@
 // and the GNU General Public License along with this program, in the files
 // COPYING.LESSER and COPYING. If not, see <https://www.gnu.org/licenses/>.
 
-//! Step 2. A fixture of three directories and five files, and the numbers
-//! the original formulas produce. The current layout is printed beside
-//! them. Nothing here changes the picture.
+//! Step 2. A fixture of three directories and five files, and the layout
+//! numbers for it. Nothing here changes the picture.
 //!
-//! `cargo test -- --ignored --nocapture` shows the mismatch and fails.
-//! `cargo test` only checks that this reference stays put.
+//! These numbers did not come from the C: `golden_map` repeats the Rust
+//! `pack_rects`, and the TreeV test restates constants. Phase 1 of
+//! docs/port-strategy.md replaces them with numbers from the C harness.
 
 use std::path::PathBuf;
 
