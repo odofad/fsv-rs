@@ -89,9 +89,10 @@ Order of precedence: the README plan and its Exceptions, then `MAP.md`, then thi
 
 ## 10. Licence and Dependencies
 
-- fsv is LGPL, version 2 or later in the source headers, with the 2.1 text in `COPYING`. fsv-rs follows that.
-- The repository carries `COPYING` from upstream, and `Cargo.toml` says `license = "LGPL-2.1-or-later"`.
-- A file ported from a C file keeps the upstream copyright line, `Copyright (C)1999 Daniel Richard G.`, beside the port's own.
+- fsv is LGPL, version 2 or any later version. fsv-rs takes up that option and is LGPL, version 3 or later.
+- The repository carries `COPYING.LESSER` (LGPL 3) and `COPYING` (GPL 3), because the LGPL 3 is written as additions to the GPL 3. `Cargo.toml` says `license = "LGPL-3.0-or-later"`.
+- Every source file carries the header the existing files use: the port's copyright, the upstream copyright line `Copyright (C)1999 Daniel Richard G.` with the fsv files it derives from, and the LGPL 3 notice.
+- A new dependency must have a licence that can be combined with LGPL 3. MIT, Apache-2.0, BSD, Zlib and similar are fine.
 - Add a dependency only when it earns its place. Review its enabled features.
 
 ## 11. Size Limits
