@@ -472,11 +472,11 @@ per_fixture! { check_treev_leaf_orientation:
 }
 
 per_fixture! { check_treev_leaf_heights:
-    treev_leaf_heights_small = "small", ignore = "port-strategy 3.5: the 51.2 floor, and 3.9: directory bytes";
-    treev_leaf_heights_home = "home", ignore = "port-strategy 3.5: the 51.2 floor, and 3.9: directory bytes";
-    treev_leaf_heights_deep = "deep", ignore = "port-strategy 3.5: the 51.2 floor";
-    treev_leaf_heights_wide = "wide", ignore = "port-strategy 3.5: the 51.2 floor";
-    treev_leaf_heights_half = "half", ignore = "port-strategy 3.5: the 51.2 floor, and 3.9: directory bytes";
+    treev_leaf_heights_small = "small", ignore = "port-strategy 3.9: directory bytes";
+    treev_leaf_heights_home = "home", ignore = "port-strategy 3.9: directory bytes";
+    treev_leaf_heights_deep = "deep";
+    treev_leaf_heights_wide = "wide";
+    treev_leaf_heights_half = "half", ignore = "port-strategy 3.9: directory bytes";
 }
 
 per_fixture! { check_treev_wires:

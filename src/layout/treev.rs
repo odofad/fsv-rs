@@ -445,10 +445,8 @@ const SPACING_W: f64 = 512.0;
 const SPACING_D: f64 = 2048.0;
 
 fn tv_leaf_height(node: &Node) -> f64 {
-    const EDGE: f64 = 256.0;
     let raw = represented_bytes(node).max(64.0).sqrt();
-    // The floor of 0.2 edges is not in the C. port-strategy 3.5 removes it.
-    tall_file_cap(raw).max(EDGE * 0.2)
+    tall_file_cap(raw)
 }
 
 /// README exception "Tall files". geometry.c makes a leaf `sqrt(bytes)` tall.
@@ -508,4 +506,26 @@ fn tv_leaf(node: &Node, spot: &LeafSpot, shape: LeafShape, grow: Grow, out: &mut
 fn represented_bytes(node: &Node) -> f64 {
     // TreeV leaf height. subtree_size already includes this node.
     (node.subtree_size.max(node.size).max(64)) as f64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::node::NodeType;
+
+    fn file(size: u64) -> Node {
+        let mut n = Node::new("f".into(), "f".into(), NodeType::File);
+        n.size = size;
+        n.subtree_size = size;
+        n
+    }
+
+    /// Below one leaf edge a leaf is as tall as in the C, so small files
+    /// keep their differences. Above it the Tall files cap applies.
+    #[test]
+    fn small_files_differ_and_a_gigabyte_still_stops_at_the_cap() {
+        let heights: Vec<f64> = [64, 1024, 2560].map(|b| tv_leaf_height(&file(b))).to_vec();
+        assert_eq!(heights, vec![8.0, 32.0, 2560f64.sqrt()], "sqrt(bytes), as treev_init_recursive");
+        assert_eq!(tv_leaf_height(&file(1_000_000_000)), 2.4 * LEAF);
+    }
 }

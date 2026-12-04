@@ -126,12 +126,13 @@ Matches the C:
 
 - Camera limits (3.4, fixed): the wheel stops at camera.c's 16 original units, not a fixed world distance, so a small block in a big tree can be reached; flights size themselves from the target with no fixed floor; near is half the distance and far 128 times near; the camera can look straight down. Going under the tree stays possible (README "Platform floor").
 
+- Small leaves (3.5, fixed): below one leaf edge a leaf is `sqrt(bytes)` tall, as in the C. The 51.2 floor is gone; the Tall files cap above one edge stays.
+
 Differs from the C (port-strategy Phase 3):
 
 - **3.8** A child platform's arc width. `treev_arrange` shapes it at the radius the parent's estimated depth gives (`treev_reshape_platform`). `treev_build_dir` rewrites the parent's depth only afterwards, during the first draw. The port uses the final depth for both. Example: `small` `root/docs`, C 4.9059 degrees, port 4.8171. Every angle that follows from it moves too: sibling platforms, their leaves, the wire arcs. In `wide` the angles are off by up to 1.44 degrees, and each of the 30 narrower platforms needs one more row of leaves, 384 deeper.
 - **3.9** A directory's leaf height. The C takes `sqrt(max(64, own) + subtree)`, the port `sqrt(max(64, own + subtree))`. Example: `small` `root/src`, C 95.73, port 95.39.
 - **3.10** A directory that is opening. The C draws no wires into it, and the parent's arc spans only children that are fully open. It also keeps the flat tile under the shrinking leaf. The port draws a stem into it, counts it in the arc, and has no tile.
-- **3.5** The 51.2 floor on small leaves, as decided.
 
 Kept on purpose (README Exceptions), recorded by tests that show both values:
 
