@@ -24,6 +24,8 @@ A function is ported when a small fake tree produces the same radii, angles, and
 
 GTK, dialogs, and the old OpenGL setup are not ported function by function. Bevy replaces `gui.c`, `dialog.c`, and `ogl.c`.
 
+The current order of work, with the known bugs, is in [docs/port-strategy.md](docs/port-strategy.md).
+
 ### 1. Map the picture code
 
 Write an index, one page, from the source. No new drawing in this step.
