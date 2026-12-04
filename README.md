@@ -2,9 +2,13 @@
 
 Rust port of [fsv](https://fsv.sourceforge.net/) ([mcuelenaere/fsv](https://github.com/mcuelenaere/fsv)). Ubuntu 24.04 and up. Bevy / wgpu, so the window is Vulkan.
 
-The original is LGPL-2.1. This port follows that.
-
 Code rules are in [docs/coding-rulebook.md](docs/coding-rulebook.md).
+
+## Licence
+
+fsv is Copyright (C)1999 Daniel Richard G. and is free software under the GNU Lesser General Public License, version 2 or later. fsv-rs is derived from it and is licensed under the GNU Lesser General Public License, version 2.1 or later. The full text is in [COPYING](COPYING). Each source file names the fsv files it is derived from.
+
+fsv-rs comes with no warranty. The Rust crates it builds on keep their own licences.
 
 ## Install on Ubuntu
 

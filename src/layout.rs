@@ -1,3 +1,26 @@
+// fsv-rs - a Rust port of fsv, the 3D File System Visualizer
+// Copyright (C) 2026 odofad
+//
+// This file holds the MapV and TreeV layout. It is derived from fsv geometry.c:
+//   fsv - 3D File System Visualizer
+//   Copyright (C)1999 Daniel Richard G. <skunk@mit.edu>
+// Translated from C to Rust and changed in 2026. The git history and the
+// README's Exceptions record the changes.
+//
+// This program is free software; you can redistribute it and/or modify it
+// under the terms of the GNU Lesser General Public License as published by
+// the Free Software Foundation; either version 2.1 of the License, or (at
+// your option) any later version.
+//
+// This program is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+// General Public License for more details.
+//
+// You should have received a copy of the GNU Lesser General Public License
+// along with this program, in the file COPYING. If not, see
+// <https://www.gnu.org/licenses/>.
+
 use crate::node::{MapGeom, Node, NodeType};
 
 /// MapV constants from fsv geometry.c.
