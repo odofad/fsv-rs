@@ -1,0 +1,11 @@
+These files are copied unchanged from fsv:
+  https://github.com/mcuelenaere/fsv
+  commit 4ef9040fcf14cddd52d79dad87a80355fc885602, path src/
+  (COPYING from the top of the same commit)
+
+fsv - 3D File System Visualizer
+Copyright (C)1999 Daniel Richard G. <skunk@mit.edu>
+GNU Lesser General Public License, version 2 or any later version.
+
+Do not edit them. SHA256SUMS lists their checksums; `make check-upstream`
+verifies them.
