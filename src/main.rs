@@ -24,6 +24,7 @@
 // and the GNU General Public License along with this program, in the files
 // COPYING.LESSER and COPYING. If not, see <https://www.gnu.org/licenses/>.
 
+mod camera;
 mod coords;
 mod layout;
 mod node;
@@ -34,7 +35,6 @@ mod scan;
 mod reference;
 
 use bevy::image::{Image, ImageSampler};
-use bevy::input::mouse::MouseScrollUnit;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_asset::RenderAssetUsages;
@@ -42,7 +42,6 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy_egui::{egui, EguiContexts, EguiPlugin};
 use clap::Parser;
 use font8x8::UnicodeFonts;
-use std::f32::consts::PI;
 use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
@@ -108,41 +107,6 @@ struct Pickable {
 #[derive(Component)]
 struct MapPiece;
 
-struct FlyTo {
-    start_focus: Vec3,
-    start_yaw: f32,
-    start_pitch: f32,
-    start_dist: f32,
-    end_focus: Vec3,
-    end_yaw: f32,
-    end_pitch: f32,
-    end_dist: f32,
-    mid_dist: f32,
-    swing: bool,
-    t: f32,
-    duration: f32,
-}
-
-struct SavedCam {
-    yaw: f32,
-    pitch: f32,
-    distance: f32,
-    focus: Vec3,
-}
-
-#[derive(Component)]
-struct OrbitCamera {
-    yaw: f32,
-    pitch: f32,
-    distance: f32,
-    focus: Vec3,
-    fly: Option<FlyTo>,
-    /// Toolbar bird's-eye toggle. Straight down, framing the root.
-    birdseye: bool,
-    /// Camera pose from just before the bird's-eye toggle went on.
-    saved: Option<SavedCam>,
-}
-
 fn main() {
     let args = Args::parse();
 
@@ -190,12 +154,12 @@ fn main() {
                     (
                         side_panel,
                         face_labels.after(side_panel),
-                        orbit_camera.after(side_panel),
+                        camera::orbit_camera.after(side_panel),
                         hover_pick.after(side_panel),
                         click_expand.after(side_panel).before(rebuild_layout),
                         step_deploy.after(click_expand).before(rebuild_layout),
                         rebuild_layout,
-                        apply_frame,
+                        camera::apply_frame,
                         fly_to_opened.after(rebuild_layout),
                     ),
                 )
@@ -225,193 +189,13 @@ fn setup(
     spawn_geometry(&mut commands, &mut state, &mut meshes, &mut materials, &mut images);
     state.dirty = false;
 
-    let tree = matches!(state.mode, layout::LayoutMode::TreeV);
-    let dist = if tree { (state.frame * 1.35).clamp(2.5, 24.0) } else { 32.0 };
-    let focus = if tree { state.focus } else { Vec3::ZERO };
-    let pitch = if tree { -1.15 } else { -0.85 };
+    let (transform, orbit) = camera::first_camera(state.mode, state.frame, state.focus);
     commands.spawn((
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection { fov: 60.0_f32.to_radians(), ..default() }),
-        Transform::from_xyz(focus.x, focus.y + dist * 0.9, focus.z + dist * 0.4).looking_at(focus, Vec3::Y),
-        OrbitCamera { yaw: 0.0, pitch, distance: dist, focus, fly: None, birdseye: false, saved: None },
+        transform,
+        orbit,
     ));
-}
-
-fn apply_frame(mut state: ResMut<AppState>, mut orbits: Query<&mut OrbitCamera>) {
-    if !state.frame_pending || state.dirty {
-        return;
-    }
-    state.frame_pending = false;
-    if !matches!(state.mode, layout::LayoutMode::TreeV) {
-        return;
-    }
-    let Ok(mut orbit) = orbits.get_single_mut() else {
-        return;
-    };
-    // camera.c frames TreeV with the tallest leaf, not just the footprint.
-    let dist = (state.frame * 1.35).clamp(2.5, 24.0);
-    orbit.focus = state.focus;
-    orbit.distance = dist;
-    // Initial TreeV pitch is overhead. A shallow pitch turns the platform
-    // into the stick in front of the core ring.
-    orbit.pitch = -1.35;
-    orbit.fly = None;
-}
-
-fn orbit_camera(
-    time: Res<Time>,
-    mut cameras: Query<(&mut Transform, &mut OrbitCamera)>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    mut scroll: EventReader<bevy::input::mouse::MouseWheel>,
-    mut motion: EventReader<bevy::input::mouse::MouseMotion>,
-    mut egui: EguiContexts,
-) {
-    let Ok((mut transform, mut orbit)) = cameras.get_single_mut() else {
-        return;
-    };
-
-    let over_ui = pointer_over_ui(egui.ctx_mut());
-
-    let mut delta = Vec2::ZERO;
-    for ev in motion.read() {
-        delta += ev.delta;
-    }
-
-    let mut manual = false;
-
-    if !over_ui && buttons.pressed(MouseButton::Middle) {
-        manual = true;
-        orbit.yaw -= delta.x * 0.005;
-        orbit.pitch = (orbit.pitch - delta.y * 0.005).clamp(-1.2, 1.2);
-    }
-
-    if !over_ui && buttons.pressed(MouseButton::Right) {
-        manual = true;
-        let right = transform.right();
-        let up = transform.up();
-        let pan = orbit.distance * 0.0016;
-        orbit.focus += (-right * delta.x + up * delta.y) * pan;
-    }
-
-    for ev in scroll.read() {
-        if over_ui {
-            continue;
-        }
-        manual = true;
-        let ticks = match ev.unit {
-            MouseScrollUnit::Line => ev.y,
-            MouseScrollUnit::Pixel => ev.y / 60.0,
-        };
-        let zoom = ticks * orbit.distance * 0.12;
-        orbit.distance = (orbit.distance - zoom).clamp(1.5, 400.0);
-    }
-
-    if manual {
-        orbit.fly = None;
-    } else if orbit.fly.is_some() {
-        step_fly(&mut orbit, time.delta_secs());
-    }
-
-    apply_orbit(&mut transform, &orbit);
-}
-
-/// Yaw then pitch, no roll. Local -Z points at the focus, so a pitch of
-/// -90 degrees sits straight above it without `look_at` flipping the heading.
-fn apply_orbit(transform: &mut Transform, orbit: &OrbitCamera) {
-    let rot = Quat::from_euler(EulerRot::YXZ, orbit.yaw, orbit.pitch, 0.0);
-    transform.translation = orbit.focus + rot * Vec3::new(0.0, 0.0, orbit.distance);
-    transform.rotation = rot;
-}
-
-fn step_fly(orbit: &mut OrbitCamera, dt: f32) {
-    let Some(mut fly) = orbit.fly.take() else {
-        return;
-    };
-    fly.t = (fly.t + dt / fly.duration.max(0.05)).min(1.0);
-    let s = smoothstep(fly.t);
-    orbit.focus = fly.start_focus.lerp(fly.end_focus, s);
-    orbit.yaw = lerp_angle(fly.start_yaw, fly.end_yaw, s);
-    orbit.pitch = lerp_angle(fly.start_pitch, fly.end_pitch, s);
-    orbit.distance = if fly.swing {
-        if fly.t < 0.5 {
-            lerp(fly.start_dist, fly.mid_dist, smoothstep(fly.t * 2.0))
-        } else {
-            lerp(fly.mid_dist, fly.end_dist, smoothstep((fly.t - 0.5) * 2.0))
-        }
-    } else {
-        lerp(fly.start_dist, fly.end_dist, s)
-    };
-    if fly.t < 1.0 {
-        orbit.fly = Some(fly);
-    }
-}
-
-fn begin_fly(orbit: &mut OrbitCamera, translation: Vec3, scale: Vec3, is_dir: bool, fov: f32) {
-    let mut focus = translation + Vec3::new(0.0, scale.y * 0.5, 0.0);
-    if is_dir {
-        focus.y += scale.y * 0.25;
-    }
-
-    let width = scale.x.max(0.05);
-    let depth = scale.z.max(0.05);
-    let height = scale.y.max(0.05);
-    let footprint = (width * depth).sqrt();
-    let mut diameter = std::f32::consts::SQRT_2 * footprint.max(0.5 * width.max(depth));
-    let k = if is_dir {
-        diameter = diameter.max(width.max(depth * 1.5)).max(height * 2.0);
-        1.35
-    } else {
-        2.2
-    };
-    let half = (fov * 0.5).max(0.2);
-    let end_dist = (k * diameter * (0.5 / half.tan())).clamp(1.8, 80.0);
-
-    // Keep the heading you already have. The flight is the focus moving
-    // from the folder you were on to the one that just opened.
-    let end_yaw = orbit.yaw;
-    let end_pitch = orbit.pitch;
-    let travel = orbit.focus.distance(focus);
-    let duration = (2.4 + travel * 0.22).clamp(2.4, 5.5);
-    let mid_dist = (orbit.distance + end_dist) * 0.5;
-
-    // A click is a look-at. The original leaves bird's-eye for that,
-    // and it does not restore the old pose first.
-    orbit.birdseye = false;
-    orbit.saved = None;
-    orbit.fly = Some(FlyTo {
-        start_focus: orbit.focus,
-        start_yaw: orbit.yaw,
-        start_pitch: orbit.pitch,
-        start_dist: orbit.distance,
-        end_focus: focus,
-        end_yaw,
-        end_pitch,
-        end_dist,
-        mid_dist,
-        swing: false,
-        t: 0.0,
-        duration,
-    });
-}
-
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
-fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
-    let mut d = (b - a) % (PI * 2.0);
-    if d > PI {
-        d -= PI * 2.0;
-    }
-    if d < -PI {
-        d += PI * 2.0;
-    }
-    a + d * t
 }
 
 fn spawn_geometry(
@@ -1167,7 +951,11 @@ fn rebuild_layout(
 }
 
 /// After the folder has opened and the meshes exist, glide to it.
-fn fly_to_opened(mut state: ResMut<AppState>, mut orbits: Query<&mut OrbitCamera>, projections: Query<&Projection>) {
+fn fly_to_opened(
+    mut state: ResMut<AppState>,
+    mut orbits: Query<&mut camera::OrbitCamera>,
+    projections: Query<&Projection>,
+) {
     if state.dirty {
         return;
     }
@@ -1199,7 +987,7 @@ fn fly_to_opened(mut state: ResMut<AppState>, mut orbits: Query<&mut OrbitCamera
         _ => std::f32::consts::FRAC_PI_4,
     };
     if let Ok(mut orbit) = orbits.get_single_mut() {
-        begin_fly(&mut orbit, translation, scale, is_dir, fov);
+        camera::begin_fly(&mut orbit, translation, scale, is_dir, fov);
     }
 }
 
@@ -1226,44 +1014,6 @@ fn arc_focus(arc: &layout::ArcGeom) -> (Vec3, Vec3) {
     let translation = coords::world_polar(r, mid, arc.y + arc.height * 0.5);
     let scale = coords::size((r * span).max(0.05), (arc.r1 - arc.r0).abs().max(0.05), arc.height.max(0.05));
     (translation, scale)
-}
-
-fn toggle_birdseye(orbit: &mut OrbitCamera, root_width: f32, fov: f32) {
-    if orbit.birdseye {
-        orbit.birdseye = false;
-        if let Some(saved) = orbit.saved.take() {
-            fly_between(orbit, saved.focus, saved.yaw, saved.pitch, saved.distance);
-        }
-        return;
-    }
-
-    orbit.saved = Some(SavedCam { yaw: orbit.yaw, pitch: orbit.pitch, distance: orbit.distance, focus: orbit.focus });
-    orbit.birdseye = true;
-    // camera_birdseye_view, MapV: phi = 90, theta = 270,
-    // distance = field_distance(fov, root width).
-    // Yaw 0 with pitch -90 puts label-up toward -Z, so names stay readable.
-    let half = (fov * 0.5).max(0.2);
-    let distance = (root_width * (0.5 / half.tan())).clamp(2.0, 400.0);
-    fly_between(orbit, orbit.focus, 0.0, -std::f32::consts::FRAC_PI_2, distance);
-}
-
-fn fly_between(orbit: &mut OrbitCamera, focus: Vec3, yaw: f32, pitch: f32, distance: f32) {
-    let travel = orbit.focus.distance(focus) + (orbit.distance - distance).abs() * 0.15;
-    let duration = (0.55 + travel * 0.06).clamp(0.7, 1.6);
-    orbit.fly = Some(FlyTo {
-        start_focus: orbit.focus,
-        start_yaw: orbit.yaw,
-        start_pitch: orbit.pitch,
-        start_dist: orbit.distance,
-        end_focus: focus,
-        end_yaw: yaw,
-        end_pitch: pitch,
-        end_dist: distance,
-        mid_dist: (orbit.distance + distance) * 0.5,
-        swing: false,
-        t: 0.0,
-        duration,
-    });
 }
 
 fn hover_pick(
@@ -1417,7 +1167,7 @@ fn face_labels(
 fn side_panel(
     mut contexts: EguiContexts,
     mut state: ResMut<AppState>,
-    mut orbits: Query<&mut OrbitCamera>,
+    mut orbits: Query<&mut camera::OrbitCamera>,
     projections: Query<&Projection>,
     pickables: Query<(&Pickable, &Transform)>,
 ) {
@@ -1495,7 +1245,7 @@ fn side_panel(
                         layout::LayoutMode::MapV => layout::View::default().target_width as f32,
                         layout::LayoutMode::TreeV => 36.0,
                     };
-                    toggle_birdseye(&mut orbit, width, fov);
+                    camera::toggle_birdseye(&mut orbit, width, fov);
                 }
             }
         });
