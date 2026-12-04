@@ -24,6 +24,7 @@
 // and the GNU General Public License along with this program, in the files
 // COPYING.LESSER and COPYING. If not, see <https://www.gnu.org/licenses/>.
 
+mod coords;
 mod layout;
 mod node;
 mod scan;
@@ -412,7 +413,6 @@ fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
     a + d * t
 }
 
-#[expect(clippy::too_many_lines, reason = "port-strategy 2.7 moves this into render.rs and splits it")]
 fn spawn_geometry(
     commands: &mut Commands,
     state: &mut AppState,
@@ -426,8 +426,6 @@ fn spawn_geometry(
     state.fly_to_area = 0.0;
     let result = layout::layout(&mut state.root, state.mode);
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let line_mat =
-        materials.add(StandardMaterial { base_color: Color::srgb(0.75, 0.78, 0.85), unlit: true, ..default() });
     let folder_mat =
         materials.add(StandardMaterial { base_color: Color::srgb(0.08, 0.1, 0.14), unlit: true, ..default() });
     let cursor_mat =
@@ -450,8 +448,8 @@ fn spawn_geometry(
         }
 
         let mesh = meshes.add(slanted_box(geom.slant_x, geom.slant_y));
-        let mut translation = Vec3::new(geom.x, geom.z, geom.y);
-        let mut scale = Vec3::new(geom.width.max(0.01), geom.height.max(0.01), geom.depth.max(0.01));
+        let mut translation = coords::world(geom.x, geom.y, geom.z);
+        let mut scale = coords::size(geom.width.max(0.01), geom.depth.max(0.01), geom.height.max(0.01));
         grown(&mut translation, &mut scale, geom.grow, geom.anchor);
         if !geom.x_mark {
             note_place(state, &geom.path, translation, scale);
@@ -464,7 +462,7 @@ fn spawn_geometry(
                 perceptual_roughness: 0.55,
                 ..default()
             })),
-            Transform { translation, rotation: Quat::from_rotation_y(geom.yaw), scale },
+            Transform { translation, rotation: coords::yaw(geom.yaw), scale },
             Pickable { path: geom.path.clone() },
             MapPiece,
         ));
@@ -473,10 +471,10 @@ fn spawn_geometry(
             let pts = layout::folder_outline(geom.slant_x, geom.slant_y);
             let y = translation.y + scale.y * 0.5 + 0.012;
             let thick = (scale.x.min(scale.z) * 0.012).clamp(0.008, 0.04);
-            let yaw_q = Quat::from_rotation_y(geom.yaw);
+            let yaw_q = coords::yaw(geom.yaw);
             for w in pts.windows(2) {
-                let la = yaw_q * Vec3::new(w[0][0] * scale.x, 0.0, w[0][1] * scale.z);
-                let lb = yaw_q * Vec3::new(w[1][0] * scale.x, 0.0, w[1][1] * scale.z);
+                let la = yaw_q * coords::world(w[0][0] * scale.x, w[0][1] * scale.z, 0.0);
+                let lb = yaw_q * coords::world(w[1][0] * scale.x, w[1][1] * scale.z, 0.0);
                 let a = Vec3::new(translation.x + la.x, y, translation.z + la.z);
                 let b = Vec3::new(translation.x + lb.x, y, translation.z + lb.z);
                 spawn_segment(commands, cube.clone(), folder_mat.clone(), a, b, thick);
@@ -485,11 +483,11 @@ fn spawn_geometry(
 
         if geom.x_mark {
             let y = translation.y + scale.y * 0.5 + 0.012;
-            let yaw_q = Quat::from_rotation_y(geom.yaw);
+            let yaw_q = coords::yaw(geom.yaw);
             let thick = (scale.x.min(scale.z) * 0.045).clamp(0.006, 0.035);
             let h = 0.40;
             let corner = |sx: f32, sz: f32| {
-                let local = yaw_q * Vec3::new(sx * scale.x, 0.0, sz * scale.z);
+                let local = yaw_q * coords::world(sx * scale.x, sz * scale.z, 0.0);
                 Vec3::new(translation.x + local.x, y, translation.z + local.z)
             };
             spawn_segment(commands, cube.clone(), folder_mat.clone(), corner(-h, -h), corner(h, h), thick);
@@ -509,12 +507,6 @@ fn spawn_geometry(
         }
     }
 
-    for line in result.lines {
-        let from = Vec3::new(line.from[0], line.from[1], line.from[2]);
-        let to = Vec3::new(line.to[0], line.to[1], line.to[2]);
-        spawn_segment(commands, cube.clone(), line_mat.clone(), from, to, 0.02);
-    }
-
     let root_path = state.root.path.clone();
     for arc in result.arcs {
         let current = match &state.selected {
@@ -532,7 +524,7 @@ fn spawn_geometry(
     }
 
     state.frame = if matches!(state.mode, layout::LayoutMode::TreeV) { result.span } else { top.max(8.0) };
-    state.focus = Vec3::new(result.focus[0], result.focus[1], result.focus[2]);
+    state.focus = coords::world(result.focus[0], result.focus[1], result.focus[2]);
 }
 
 /// Unit box (-0.5..0.5) with the top face inset. Scale it by the block size.
@@ -659,10 +651,6 @@ fn fit_label(max_w: f32, max_d: f32, chars: usize) -> (f32, f32) {
     (width.max(0.02), depth.max(0.02))
 }
 
-/// String runs across the view, letter height points back toward the center.
-fn label_yaw(theta: f32) -> f32 {
-    (-theta.cos()).atan2(-theta.sin())
-}
 #[expect(clippy::too_many_arguments, reason = "port-strategy 2.7 moves this into labels.rs")]
 fn spawn_flat_label(
     commands: &mut Commands,
@@ -690,7 +678,7 @@ fn spawn_flat_label(
             cull_mode: None,
             ..default()
         })),
-        Transform { translation: center, rotation: Quat::from_rotation_y(yaw), ..default() },
+        Transform { translation: center, rotation: coords::yaw(yaw), ..default() },
         MapPiece,
     ));
 }
@@ -795,7 +783,7 @@ fn spawn_curved_label(
             continue;
         }
         let t = start + step * i as f32;
-        let pos = Vec3::new(r * t.cos(), wire_top + 0.03, r * t.sin());
+        let pos = coords::world_polar(r, t, wire_top + 0.03);
         spawn_flat_label(
             commands,
             meshes,
@@ -803,7 +791,7 @@ fn spawn_curved_label(
             images,
             &ch.to_string(),
             pos,
-            label_yaw(t),
+            coords::along_curve(t),
             glyph,
             glyph,
             [255, 255, 255, 255],
@@ -811,12 +799,14 @@ fn spawn_curved_label(
     }
 }
 
+/// Scales a piece about the point it grows from, while its directory opens.
+/// `anchor` is in the layout frame.
 fn grown(translation: &mut Vec3, scale: &mut Vec3, grow: f32, anchor: [f32; 3]) {
     if grow >= 0.999 {
         return;
     }
     let s = grow.max(0.02);
-    let a = Vec3::new(anchor[0], anchor[1], anchor[2]);
+    let a = coords::world(anchor[0], anchor[1], anchor[2]);
     *translation = a + (*translation - a) * s;
     *scale *= s;
 }
@@ -835,9 +825,8 @@ fn arc_mesh(arc: &layout::ArcGeom) -> (Mesh, Vec3, Vec3) {
     let mut pts = Vec::with_capacity((segs + 1) * 2);
     for s in 0..=segs {
         let t = theta0 + span * (s as f32 / segs as f32);
-        let (sin, cos) = t.sin_cos();
-        pts.push(Vec3::new(arc.r0 * cos, y0, arc.r0 * sin));
-        pts.push(Vec3::new(arc.r1 * cos, y1, arc.r1 * sin));
+        pts.push(coords::world_polar(arc.r0, t, y0));
+        pts.push(coords::world_polar(arc.r1, t, y1));
     }
     let mut min = pts[0];
     let mut max = pts[0];
@@ -858,9 +847,9 @@ fn arc_mesh(arc: &layout::ArcGeom) -> (Mesh, Vec3, Vec3) {
     let mut ring = Vec::with_capacity(segs + 1);
     for s in 0..=segs {
         let t = theta0 + span * (s as f32 / segs as f32);
-        let (sin, cos) = t.sin_cos();
-        let inner = Vec3::new(arc.r0 * cos, 0.0, arc.r0 * sin);
-        let outer = Vec3::new(arc.r1 * cos, 0.0, arc.r1 * sin);
+        // Ground points in the layout plane; heights are added below.
+        let inner = [arc.r0 * t.cos(), arc.r0 * t.sin()];
+        let outer = [arc.r1 * t.cos(), arc.r1 * t.sin()];
         ring.push((inner, outer));
     }
     let push_quad = |positions: &mut Vec<[f32; 3]>,
@@ -881,14 +870,14 @@ fn arc_mesh(arc: &layout::ArcGeom) -> (Mesh, Vec3, Vec3) {
     for s in 0..segs {
         let (i0, o0) = ring[s];
         let (i1, o1) = ring[s + 1];
-        let b0 = Vec3::new(i0.x, y0, i0.z);
-        let b1 = Vec3::new(o0.x, y0, o0.z);
-        let b2 = Vec3::new(i1.x, y0, i1.z);
-        let b3 = Vec3::new(o1.x, y0, o1.z);
-        let t0 = Vec3::new(i0.x, y1, i0.z);
-        let t1 = Vec3::new(o0.x, y1, o0.z);
-        let t2 = Vec3::new(i1.x, y1, i1.z);
-        let t3 = Vec3::new(o1.x, y1, o1.z);
+        let b0 = coords::world(i0[0], i0[1], y0);
+        let b1 = coords::world(o0[0], o0[1], y0);
+        let b2 = coords::world(i1[0], i1[1], y0);
+        let b3 = coords::world(o1[0], o1[1], y0);
+        let t0 = coords::world(i0[0], i0[1], y1);
+        let t1 = coords::world(o0[0], o0[1], y1);
+        let t2 = coords::world(i1[0], i1[1], y1);
+        let t3 = coords::world(o1[0], o1[1], y1);
         push_quad(&mut positions, &mut normals, &mut uvs, &mut indices, [t0, t2, t3, t1]);
         push_quad(&mut positions, &mut normals, &mut uvs, &mut indices, [b0, b1, b3, b2]);
         push_quad(&mut positions, &mut normals, &mut uvs, &mut indices, [b0, t0, t2, b2]);
@@ -901,14 +890,24 @@ fn arc_mesh(arc: &layout::ArcGeom) -> (Mesh, Vec3, Vec3) {
         &mut normals,
         &mut uvs,
         &mut indices,
-        [Vec3::new(i0.x, y0, i0.z), Vec3::new(o0.x, y0, o0.z), Vec3::new(o0.x, y1, o0.z), Vec3::new(i0.x, y1, i0.z)],
+        [
+            coords::world(i0[0], i0[1], y0),
+            coords::world(o0[0], o0[1], y0),
+            coords::world(o0[0], o0[1], y1),
+            coords::world(i0[0], i0[1], y1),
+        ],
     );
     push_quad(
         &mut positions,
         &mut normals,
         &mut uvs,
         &mut indices,
-        [Vec3::new(i1.x, y1, i1.z), Vec3::new(o1.x, y1, o1.z), Vec3::new(o1.x, y0, o1.z), Vec3::new(i1.x, y0, i1.z)],
+        [
+            coords::world(i1[0], i1[1], y1),
+            coords::world(o1[0], o1[1], y1),
+            coords::world(o1[0], o1[1], y0),
+            coords::world(i1[0], i1[1], y0),
+        ],
     );
     let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
@@ -927,14 +926,12 @@ fn spawn_arc_cursor(commands: &mut Commands, cube: Handle<Mesh>, mat: Handle<Sta
     for (r, sgn_r) in [(arc.r0, 1.0_f32), (arc.r1, -1.0)] {
         for (th, sgn_th) in [(arc.theta0, 1.0_f32), (arc.theta1, -1.0)] {
             for (y, sgn_y) in [(arc.y, 1.0_f32), (arc.y + arc.height, -1.0)] {
-                let (s, c) = th.sin_cos();
-                let p = Vec3::new(r * c, y, r * s);
-                let radial = Vec3::new(c, 0.0, s) * (dr * sgn_r);
-                let (s2, c2) = (th + dth * sgn_th).sin_cos();
-                let tangent = Vec3::new(r * c2, y, r * s2);
+                let p = coords::world_polar(r, th, y);
+                let radial = coords::world(th.cos(), th.sin(), 0.0) * (dr * sgn_r);
+                let tangent = coords::world_polar(r, th + dth * sgn_th, y);
                 spawn_segment(commands, cube.clone(), mat.clone(), p, p + radial, thick);
                 spawn_segment(commands, cube.clone(), mat.clone(), p, tangent, thick);
-                spawn_segment(commands, cube.clone(), mat.clone(), p, p + Vec3::new(0.0, dy * sgn_y, 0.0), thick);
+                spawn_segment(commands, cube.clone(), mat.clone(), p, p + coords::world(0.0, 0.0, dy * sgn_y), thick);
             }
         }
     }
@@ -948,7 +945,7 @@ fn spawn_cursor(
     scale: Vec3,
     yaw: f32,
 ) {
-    let yaw_q = Quat::from_rotation_y(yaw);
+    let yaw_q = coords::yaw(yaw);
     let half = scale * 0.52;
     let c0 = translation - half;
     let c1 = translation + half;
@@ -1326,8 +1323,8 @@ fn arc_focus(arc: &layout::ArcGeom) -> (Vec3, Vec3) {
     let mid = (arc.theta0 + arc.theta1) * 0.5;
     let span = (arc.theta1 - arc.theta0).abs().max(0.02);
     let r = (arc.r0 + arc.r1) * 0.5;
-    let translation = Vec3::new(r * mid.cos(), arc.y + arc.height * 0.5, r * mid.sin());
-    let scale = Vec3::new((r * span).max(0.05), arc.height.max(0.05), (arc.r1 - arc.r0).abs().max(0.05));
+    let translation = coords::world_polar(r, mid, arc.y + arc.height * 0.5);
+    let scale = coords::size((r * span).max(0.05), (arc.r1 - arc.r0).abs().max(0.05), arc.height.max(0.05));
     (translation, scale)
 }
 

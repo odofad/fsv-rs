@@ -85,17 +85,11 @@ pub struct BoxGeom {
     /// Uniform scale about `anchor` while a directory is opening or closing.
     /// 1 means the block is already where it belongs.
     pub grow: f32,
-    /// World point the grow is around: x, up, ground-z.
+    /// Point the grow is around, in the layout frame: x, y, z up.
     pub anchor: [f32; 3],
     /// File age, 0 oldest to 1 newest. Directories stay None: color.c
     /// keeps their type color even in timestamp mode.
     pub age: Option<f32>,
-}
-
-#[derive(Debug, Clone)]
-pub struct LineGeom {
-    pub from: [f32; 3],
-    pub to: [f32; 3],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -118,16 +112,16 @@ pub struct ArcGeom {
     pub branch: bool,
     pub label: bool,
     pub grow: f32,
+    /// Point the grow is around, in the layout frame: x, y, z up.
     pub anchor: [f32; 3],
 }
 
 pub struct LayoutResult {
     pub boxes: Vec<BoxGeom>,
-    pub lines: Vec<LineGeom>,
     pub arcs: Vec<ArcGeom>,
     /// Camera distance for the first TreeV view. MapV ignores it.
     pub span: f32,
-    /// World point the TreeV camera looks at. MapV leaves this at the origin.
+    /// Point the TreeV camera looks at, in the layout frame. MapV leaves this at the origin.
     pub focus: [f32; 3],
 }
 
@@ -340,13 +334,7 @@ fn pack_rects(dir: &Node) -> Vec<Placed> {
 fn emit_mapv(root: &Node, view: &View, span: (u64, u64)) -> LayoutResult {
     let mut boxes = Vec::new();
     let Some(root_geom) = root.map else {
-        return LayoutResult {
-            boxes,
-            lines: Vec::new(),
-            arcs: Vec::new(),
-            span: view.target_width as f32,
-            focus: [0.0, 0.0, 0.0],
-        };
+        return LayoutResult { boxes, arcs: Vec::new(), span: view.target_width as f32, focus: [0.0, 0.0, 0.0] };
     };
 
     let root_w = (root_geom.c1x - root_geom.c0x).max(1.0);
@@ -362,7 +350,7 @@ fn emit_mapv(root: &Node, view: &View, span: (u64, u64)) -> LayoutResult {
     push_box(root, 0.0, true, xy, z_scale, 0.0, span, &mut boxes);
     emit_children(root, 0.0, xy, z_scale, view.gap, span, &mut boxes);
 
-    LayoutResult { boxes, lines: Vec::new(), arcs: Vec::new(), span: view.target_width as f32, focus: [0.0, 0.0, 0.0] }
+    LayoutResult { boxes, arcs: Vec::new(), span: view.target_width as f32, focus: [0.0, 0.0, 0.0] }
 }
 
 fn emit_children(dir: &Node, z0: f64, xy: f64, z_scale: f64, gap: f64, span: (u64, u64), out: &mut Vec<BoxGeom>) {
@@ -510,7 +498,7 @@ pub fn treev_layout(root: &Node, span: (u64, u64)) -> LayoutResult {
     }
 
     let (focus, span) = treev_frame(&arcs, &boxes);
-    LayoutResult { boxes, lines: Vec::new(), arcs, span, focus }
+    LayoutResult { boxes, arcs, span, focus }
 }
 
 /// geometry.c treev_init / treev_arrange / treev_build_dir, in original units.
@@ -557,14 +545,14 @@ fn treev_frame(arcs: &[ArcGeom], boxes: &[BoxGeom]) -> ([f32; 3], f32) {
     let r = (platform.r0 + platform.r1) * 0.5;
     let theta = (platform.theta0 + platform.theta1) * 0.5;
     let fx = r * theta.cos();
-    let fz = r * theta.sin();
-    let fy = platform.y + platform.height * 0.5;
+    let fy = r * theta.sin();
+    let fz = platform.y + platform.height * 0.5;
     let mut reach = (platform.r1 - platform.r0).abs();
     reach = reach.max(r * (platform.theta1 - platform.theta0).abs());
     for box_geom in boxes {
         let dx = box_geom.x - fx;
-        let dz = box_geom.y - fz;
-        let dist = (dx * dx + dz * dz).sqrt() + box_geom.width.max(box_geom.depth);
+        let dy = box_geom.y - fy;
+        let dist = (dx * dx + dy * dy).sqrt() + box_geom.width.max(box_geom.depth);
         reach = reach.max(dist);
     }
     ([fx, fy, fz], reach.max(platform.height).max(1.0))
@@ -788,7 +776,7 @@ fn tv_emit(
             let t = (abs_deg + theta).to_radians();
             leaf_at.push((
                 child.path.clone(),
-                [(pos_r * t.cos()) as f32, (z0 + PLATFORM_H) as f32, (pos_r * t.sin()) as f32],
+                [(pos_r * t.cos()) as f32, (pos_r * t.sin()) as f32, (z0 + PLATFORM_H) as f32],
             ));
             theta -= inter;
         }
