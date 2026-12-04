@@ -323,10 +323,13 @@ print_treev( GNode *node )
 			int v;
 			if (p->list != b_list || p->nverts == 0)
 				continue;
+			/* Unwrap along the wire, vertex to vertex: an arc can span
+			 * more than 180 degrees from its first vertex */
 			ref = DEG(atan2( p->v[0][1], p->v[0][0] ));
 			for (v = 0; v < p->nverts; v++) {
 				double r = hypot( p->v[v][0], p->v[v][1] );
 				double t = unwrapped_angle( p->v[v], ref );
+				ref = t;
 				rmin = MIN(rmin, r);
 				rmax = MAX(rmax, r);
 				tmin = MIN(tmin, t);
