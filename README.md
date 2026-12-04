@@ -6,7 +6,7 @@ Code rules are in [docs/coding-rulebook.md](docs/coding-rulebook.md).
 
 ## Licence
 
-fsv is Copyright (C)1999 Daniel Richard G. and is free software under the GNU Lesser General Public License, version 2 or later. fsv-rs is derived from it and is licensed under the GNU Lesser General Public License, version 2.1 or later. The full text is in [COPYING](COPYING). Each source file names the fsv files it is derived from.
+fsv is Copyright (C)1999 Daniel Richard G. and is free software under the GNU Lesser General Public License, version 2 or any later version. fsv-rs is derived from it and takes up that option: it is licensed under the GNU Lesser General Public License, version 3 or later. The LGPL 3 is a set of additional permissions on the GNU General Public License 3, so both texts are here: [COPYING.LESSER](COPYING.LESSER) and [COPYING](COPYING). Each source file names the fsv files it is derived from.
 
 fsv-rs comes with no warranty. The Rust crates it builds on keep their own licences.
 

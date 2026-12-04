@@ -7,9 +7,12 @@
 // Translated from C to Rust and changed in 2026. The git history and the
 // README's Exceptions record the changes.
 //
-// This program is free software; you can redistribute it and/or modify it
+// fsv is licensed under the GNU Lesser General Public License, version 2
+// or any later version. This file uses that permission to take version 3.
+//
+// This program is free software: you can redistribute it and/or modify it
 // under the terms of the GNU Lesser General Public License as published by
-// the Free Software Foundation; either version 2.1 of the License, or (at
+// the Free Software Foundation, either version 3 of the License, or (at
 // your option) any later version.
 //
 // This program is distributed in the hope that it will be useful, but
@@ -18,8 +21,8 @@
 // General Public License for more details.
 //
 // You should have received a copy of the GNU Lesser General Public License
-// along with this program, in the file COPYING. If not, see
-// <https://www.gnu.org/licenses/>.
+// and the GNU General Public License along with this program, in the files
+// COPYING.LESSER and COPYING. If not, see <https://www.gnu.org/licenses/>.
 
 use std::path::PathBuf;
 use std::time::SystemTime;
