@@ -77,11 +77,7 @@ fn dir(name: &str, expanded: bool, children: Vec<Node>) -> Node {
 fn fixture() -> Node {
     let docs = dir("docs", true, vec![file("notes", 4000), file("readme", 1000)]);
     let src = dir("src", false, vec![file("main", 9000), file("util", 100)]);
-    dir(
-        "root",
-        true,
-        vec![src, docs, file("photo", 160000)],
-    )
+    dir("root", true, vec![src, docs, file("photo", 160000)])
 }
 
 fn c_bytes(node: &Node) -> f64 {
@@ -168,11 +164,7 @@ fn golden_map(node: &Node, rect: Option<(f64, f64, f64, f64, f64)>) -> Placed {
                 let node_area = scale * bytes;
                 let k = bx + by;
                 let disc = k * k - 4.0 * (blocks[i].1 - node_area);
-                let border = if disc > 0.0 {
-                    0.25 * (k - disc.sqrt())
-                } else {
-                    0.0
-                };
+                let border = if disc > 0.0 { 0.25 * (k - disc.sqrt()) } else { 0.0 };
                 let child = &node.children[blocks[i].0];
                 let h = if child.is_dir() { DIR_H } else { LEAF_H };
                 let rect = (pos_x - bx + border, pos_y - by + border, pos_x - border, pos_y - border, h);
@@ -182,15 +174,7 @@ fn golden_map(node: &Node, rect: Option<(f64, f64, f64, f64, f64)>) -> Placed {
             pos_y -= by;
         }
     }
-    Placed {
-        name: node.name.clone(),
-        c0x,
-        c0y,
-        c1x,
-        c1y,
-        height,
-        children,
-    }
+    Placed { name: node.name.clone(), c0x, c0y, c1x, c1y, height, children }
 }
 
 fn expect() -> Vec<Gold> {
@@ -238,11 +222,7 @@ fn golden_map_matches_the_original_rows() {
             ("c1y", got.c1y, exp.c1y),
             ("h", got.height, exp.height),
         ] {
-            assert!(
-                (a - b).abs() < 0.02,
-                "{name} {label}: formula {a:.3} locked {b:.3}",
-                name = got.name
-            );
+            assert!((a - b).abs() < 0.02, "{name} {label}: formula {a:.3} locked {b:.3}", name = got.name);
         }
     }
 }
@@ -313,10 +293,7 @@ fn current_layout_against_golden() {
         ];
         for (label, got, expv) in fields {
             let delta = got - expv;
-            report.push_str(&format!(
-                "{:<8} {:<4} {:10.3} {:10.3} {:+10.3}\n",
-                exp.name, label, got, expv, delta
-            ));
+            report.push_str(&format!("{:<8} {:<4} {:10.3} {:10.3} {:+10.3}\n", exp.name, label, got, expv, delta));
             if delta.abs() > 0.05 {
                 mismatches += 1;
             }
@@ -326,18 +303,8 @@ fn current_layout_against_golden() {
     let drawn = layout::layout(&mut tree, LayoutMode::TreeV);
     let names: Vec<&str> = drawn.boxes.iter().map(|b| b.name.as_str()).collect();
     report.push_str(&format!("treev boxes {names:?}\n"));
-    let platforms: Vec<&str> = drawn
-        .arcs
-        .iter()
-        .filter(|a| !a.branch)
-        .map(|a| a.name.as_str())
-        .collect();
-    let branches: Vec<&str> = drawn
-        .arcs
-        .iter()
-        .filter(|a| a.branch)
-        .map(|a| a.name.as_str())
-        .collect();
+    let platforms: Vec<&str> = drawn.arcs.iter().filter(|a| !a.branch).map(|a| a.name.as_str()).collect();
+    let branches: Vec<&str> = drawn.arcs.iter().filter(|a| a.branch).map(|a| a.name.as_str()).collect();
     report.push_str(&format!("platforms {platforms:?}\nbranches {branches:?}\n"));
     // Closed src is a block. Its files stay hidden. Open docs is a platform.
     for need in ["photo", "src", "notes", "readme"] {
@@ -365,21 +332,14 @@ fn current_layout_against_golden() {
         report.push_str("opened docs left no X on the parent\n");
     }
 
-    assert!(
-        mismatches == 0,
-        "{mismatches} MapV fields differ from the original row layout\n{report}"
-    );
+    assert!(mismatches == 0, "{mismatches} MapV fields differ from the original row layout\n{report}");
 }
 
 #[test]
 fn treev_root_is_a_platform_not_a_ring() {
     let mut kids = Vec::new();
     for i in 0..8 {
-        kids.push(dir(
-            &format!("dir{i}"),
-            false,
-            vec![file("a", 2000), file("b", 800)],
-        ));
+        kids.push(dir(&format!("dir{i}"), false, vec![file("a", 2000), file("b", 800)]));
     }
     for i in 0..24 {
         kids.push(file(&format!("file{i}"), 1000 + i * 500));
@@ -388,11 +348,7 @@ fn treev_root_is_a_platform_not_a_ring() {
     let drawn = layout::layout(&mut home, LayoutMode::TreeV);
     for arc in &drawn.arcs {
         let span = (arc.theta1 - arc.theta0).abs();
-        assert!(
-            span < 4.0,
-            "{} spans {:.1} rad, that is the empty core ring",
-            arc.name, span
-        );
+        assert!(span < 4.0, "{} spans {:.1} rad, that is the empty core ring", arc.name, span);
     }
     let platform = drawn.arcs.iter().find(|a| !a.branch).expect("root platform");
     let r = (platform.r0 + platform.r1) * 0.5;

@@ -24,24 +24,24 @@
 // and the GNU General Public License along with this program, in the files
 // COPYING.LESSER and COPYING. If not, see <https://www.gnu.org/licenses/>.
 
+mod layout;
 mod node;
 mod scan;
-mod layout;
 
 #[cfg(test)]
 mod golden;
 
-use std::f32::consts::PI;
-use std::path::{PathBuf, Path};
-use clap::Parser;
+use bevy::image::{Image, ImageSampler};
 use bevy::input::mouse::MouseScrollUnit;
 use bevy::prelude::*;
-use bevy::image::{Image, ImageSampler};
 use bevy::render::mesh::{Indices, PrimitiveTopology};
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::render::render_asset::RenderAssetUsages;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy_egui::{egui, EguiContexts, EguiPlugin};
+use clap::Parser;
 use font8x8::UnicodeFonts;
+use std::f32::consts::PI;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about)]
@@ -151,11 +151,7 @@ fn main() {
                 return;
             }
 
-            let mode = if args.treev {
-                layout::LayoutMode::TreeV
-            } else {
-                layout::LayoutMode::MapV
-            };
+            let mode = if args.treev { layout::LayoutMode::TreeV } else { layout::LayoutMode::MapV };
 
             let root_input = root.path.display().to_string();
             App::new()
@@ -187,17 +183,20 @@ fn main() {
                     dirty: true,
                 })
                 .add_systems(Startup, setup)
-                .add_systems(Update, (
-                    side_panel,
-                    face_labels.after(side_panel),
-                    orbit_camera.after(side_panel),
-                    hover_pick.after(side_panel),
-                    click_expand.after(side_panel).before(rebuild_layout),
-                    step_deploy.after(click_expand).before(rebuild_layout),
-                    rebuild_layout,
-                    apply_frame,
-                    fly_to_opened.after(rebuild_layout),
-                ))
+                .add_systems(
+                    Update,
+                    (
+                        side_panel,
+                        face_labels.after(side_panel),
+                        orbit_camera.after(side_panel),
+                        hover_pick.after(side_panel),
+                        click_expand.after(side_panel).before(rebuild_layout),
+                        step_deploy.after(click_expand).before(rebuild_layout),
+                        rebuild_layout,
+                        apply_frame,
+                        fly_to_opened.after(rebuild_layout),
+                    ),
+                )
                 .run();
         }
         Err(e) => {
@@ -214,18 +213,10 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    commands.insert_resource(AmbientLight {
-        color: Color::WHITE,
-        brightness: 400.0,
-        ..default()
-    });
+    commands.insert_resource(AmbientLight { color: Color::WHITE, brightness: 400.0, ..default() });
 
     commands.spawn((
-        DirectionalLight {
-            illuminance: 22_000.0,
-            shadows_enabled: false,
-            ..default()
-        },
+        DirectionalLight { illuminance: 22_000.0, shadows_enabled: false, ..default() },
         Transform::from_xyz(8.0, 24.0, 6.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
@@ -233,30 +224,14 @@ fn setup(
     state.dirty = false;
 
     let tree = matches!(state.mode, layout::LayoutMode::TreeV);
-    let dist = if tree {
-        (state.frame * 1.35).clamp(2.5, 24.0)
-    } else {
-        32.0
-    };
+    let dist = if tree { (state.frame * 1.35).clamp(2.5, 24.0) } else { 32.0 };
     let focus = if tree { state.focus } else { Vec3::ZERO };
     let pitch = if tree { -1.15 } else { -0.85 };
     commands.spawn((
         Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection {
-            fov: 60.0_f32.to_radians(),
-            ..default()
-        }),
-        Transform::from_xyz(focus.x, focus.y + dist * 0.9, focus.z + dist * 0.4)
-            .looking_at(focus, Vec3::Y),
-        OrbitCamera {
-            yaw: 0.0,
-            pitch,
-            distance: dist,
-            focus,
-            fly: None,
-            birdseye: false,
-            saved: None,
-        },
+        Projection::Perspective(PerspectiveProjection { fov: 60.0_f32.to_radians(), ..default() }),
+        Transform::from_xyz(focus.x, focus.y + dist * 0.9, focus.z + dist * 0.4).looking_at(focus, Vec3::Y),
+        OrbitCamera { yaw: 0.0, pitch, distance: dist, focus, fly: None, birdseye: false, saved: None },
     ));
 }
 
@@ -268,7 +243,9 @@ fn apply_frame(mut state: ResMut<AppState>, mut orbits: Query<&mut OrbitCamera>)
     if !matches!(state.mode, layout::LayoutMode::TreeV) {
         return;
     }
-    let Ok(mut orbit) = orbits.get_single_mut() else { return; };
+    let Ok(mut orbit) = orbits.get_single_mut() else {
+        return;
+    };
     // camera.c frames TreeV with the tallest leaf, not just the footprint.
     let dist = (state.frame * 1.35).clamp(2.5, 24.0);
     orbit.focus = state.focus;
@@ -287,7 +264,9 @@ fn orbit_camera(
     mut motion: EventReader<bevy::input::mouse::MouseMotion>,
     mut egui: EguiContexts,
 ) {
-    let Ok((mut transform, mut orbit)) = cameras.get_single_mut() else { return; };
+    let Ok((mut transform, mut orbit)) = cameras.get_single_mut() else {
+        return;
+    };
 
     let over_ui = pointer_over_ui(egui.ctx_mut());
 
@@ -343,7 +322,9 @@ fn apply_orbit(transform: &mut Transform, orbit: &OrbitCamera) {
 }
 
 fn step_fly(orbit: &mut OrbitCamera, dt: f32) {
-    let Some(mut fly) = orbit.fly.take() else { return; };
+    let Some(mut fly) = orbit.fly.take() else {
+        return;
+    };
     fly.t = (fly.t + dt / fly.duration.max(0.05)).min(1.0);
     let s = smoothstep(fly.t);
     orbit.focus = fly.start_focus.lerp(fly.end_focus, s);
@@ -444,21 +425,12 @@ fn spawn_geometry(
     state.fly_to_area = 0.0;
     let result = layout::layout(&mut state.root, state.mode);
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let line_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.75, 0.78, 0.85),
-        unlit: true,
-        ..default()
-    });
-    let folder_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.08, 0.1, 0.14),
-        unlit: true,
-        ..default()
-    });
-    let cursor_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 1.0, 1.0),
-        unlit: true,
-        ..default()
-    });
+    let line_mat =
+        materials.add(StandardMaterial { base_color: Color::srgb(0.75, 0.78, 0.85), unlit: true, ..default() });
+    let folder_mat =
+        materials.add(StandardMaterial { base_color: Color::srgb(0.08, 0.1, 0.14), unlit: true, ..default() });
+    let cursor_mat =
+        materials.add(StandardMaterial { base_color: Color::srgb(1.0, 1.0, 1.0), unlit: true, ..default() });
 
     let mut top = result.span;
     for geom in result.boxes {
@@ -491,11 +463,7 @@ fn spawn_geometry(
                 perceptual_roughness: 0.55,
                 ..default()
             })),
-            Transform {
-                translation,
-                rotation: Quat::from_rotation_y(geom.yaw),
-                scale,
-            },
+            Transform { translation, rotation: Quat::from_rotation_y(geom.yaw), scale },
             Pickable { path: geom.path.clone() },
             MapPiece,
         ));
@@ -562,11 +530,7 @@ fn spawn_geometry(
         }
     }
 
-    state.frame = if matches!(state.mode, layout::LayoutMode::TreeV) {
-        result.span
-    } else {
-        top.max(8.0)
-    };
+    state.frame = if matches!(state.mode, layout::LayoutMode::TreeV) { result.span } else { top.max(8.0) };
     state.focus = Vec3::new(result.focus[0], result.focus[1], result.focus[2]);
 }
 
@@ -633,11 +597,7 @@ fn spawn_segment(
     commands.spawn((
         Mesh3d(cube),
         MeshMaterial3d(mat),
-        Transform {
-            translation: mid,
-            rotation: rot,
-            scale: Vec3::new(thickness, len, thickness),
-        },
+        Transform { translation: mid, rotation: rot, scale: Vec3::new(thickness, len, thickness) },
         MapPiece,
     ));
 }
@@ -665,10 +625,7 @@ fn spawn_screen_label(
         return;
     }
     let center = Vec3::new(translation.x, translation.y + scale.y * 0.5 + 0.02, translation.z);
-    spawn_flat_label(
-        commands, meshes, materials, images, &shown, center, geom.yaw, width, depth,
-        [10, 10, 14, 255],
-    );
+    spawn_flat_label(commands, meshes, materials, images, &shown, center, geom.yaw, width, depth, [10, 10, 14, 255]);
 }
 
 fn spawn_label(
@@ -686,10 +643,7 @@ fn spawn_label(
         return;
     }
     let center = Vec3::new(translation.x, translation.y + scale.y * 0.5 + 0.006, translation.z);
-    spawn_flat_label(
-        commands, meshes, materials, images, &shown, center, geom.yaw, width, depth,
-        [12, 12, 16, 255],
-    );
+    spawn_flat_label(commands, meshes, materials, images, &shown, center, geom.yaw, width, depth, [12, 12, 16, 255]);
 }
 
 /// Keep the bitmap's shape. A long name shrinks instead of being squashed.
@@ -734,11 +688,7 @@ fn spawn_flat_label(
             cull_mode: None,
             ..default()
         })),
-        Transform {
-            translation: center,
-            rotation: Quat::from_rotation_y(yaw),
-            ..default()
-        },
+        Transform { translation: center, rotation: Quat::from_rotation_y(yaw), ..default() },
         MapPiece,
     ));
 }
@@ -770,11 +720,7 @@ fn name_image(text: &str, rgba: [u8; 4]) -> Image {
         }
     }
     let mut image = Image::new(
-        Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
+        Extent3d { width, height, depth_or_array_layers: 1 },
         TextureDimension::D2,
         data,
         TextureFormat::Rgba8UnormSrgb,
@@ -808,17 +754,11 @@ fn spawn_arc(
             perceptual_roughness: 0.7,
             ..default()
         })),
-        Transform {
-            translation,
-            scale,
-            ..default()
-        },
+        Transform { translation, scale, ..default() },
         MapPiece,
     ));
     if !arc.branch {
-        entity.insert(Pickable {
-            path: arc.path.clone(),
-        });
+        entity.insert(Pickable { path: arc.path.clone() });
     }
     if arc.label && !arc.name.is_empty() && arc.grow >= 0.98 {
         // treev_apply_label, platform case: curved along the inner edge.
@@ -959,24 +899,14 @@ fn arc_mesh(arc: &layout::ArcGeom) -> (Mesh, Vec3, Vec3) {
         &mut normals,
         &mut uvs,
         &mut indices,
-        [
-            Vec3::new(i0.x, y0, i0.z),
-            Vec3::new(o0.x, y0, o0.z),
-            Vec3::new(o0.x, y1, o0.z),
-            Vec3::new(i0.x, y1, i0.z),
-        ],
+        [Vec3::new(i0.x, y0, i0.z), Vec3::new(o0.x, y0, o0.z), Vec3::new(o0.x, y1, o0.z), Vec3::new(i0.x, y1, i0.z)],
     );
     push_quad(
         &mut positions,
         &mut normals,
         &mut uvs,
         &mut indices,
-        [
-            Vec3::new(i1.x, y1, i1.z),
-            Vec3::new(o1.x, y1, o1.z),
-            Vec3::new(o1.x, y0, o1.z),
-            Vec3::new(i1.x, y0, i1.z),
-        ],
+        [Vec3::new(i1.x, y1, i1.z), Vec3::new(o1.x, y1, o1.z), Vec3::new(o1.x, y0, o1.z), Vec3::new(i1.x, y0, i1.z)],
     );
     let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
@@ -986,12 +916,7 @@ fn arc_mesh(arc: &layout::ArcGeom) -> (Mesh, Vec3, Vec3) {
     (mesh, center, size)
 }
 
-fn spawn_arc_cursor(
-    commands: &mut Commands,
-    cube: Handle<Mesh>,
-    mat: Handle<StandardMaterial>,
-    arc: &layout::ArcGeom,
-) {
+fn spawn_arc_cursor(commands: &mut Commands, cube: Handle<Mesh>, mat: Handle<StandardMaterial>, arc: &layout::ArcGeom) {
     let bar = layout::cursor_bar();
     let dr = (arc.r1 - arc.r0).abs() * bar;
     let dth = (arc.theta1 - arc.theta0).abs() * bar;
@@ -1028,21 +953,9 @@ fn spawn_cursor(
     let bar = (c1 - c0) * layout::cursor_bar();
     let thick = (scale.x.min(scale.y).min(scale.z) * 0.04).clamp(0.01, 0.05);
     for c in 0..8 {
-        let (px, dx) = if c & 1 != 0 {
-            (c1.x, -bar.x)
-        } else {
-            (c0.x, bar.x)
-        };
-        let (py, dy) = if c & 2 != 0 {
-            (c1.y, -bar.y)
-        } else {
-            (c0.y, bar.y)
-        };
-        let (pz, dz) = if c & 4 != 0 {
-            (c1.z, -bar.z)
-        } else {
-            (c0.z, bar.z)
-        };
+        let (px, dx) = if c & 1 != 0 { (c1.x, -bar.x) } else { (c0.x, bar.x) };
+        let (py, dy) = if c & 2 != 0 { (c1.y, -bar.y) } else { (c0.y, bar.y) };
+        let (pz, dz) = if c & 4 != 0 { (c1.z, -bar.z) } else { (c0.z, bar.z) };
         let p = translation + yaw_q * (Vec3::new(px, py, pz) - translation);
         spawn_segment(commands, cube.clone(), mat.clone(), p, p + yaw_q * Vec3::new(dx, 0.0, 0.0), thick);
         spawn_segment(commands, cube.clone(), mat.clone(), p, p + yaw_q * Vec3::new(0.0, dy, 0.0), thick);
@@ -1086,11 +999,7 @@ fn wild_color(name: &str, kind: &node::NodeType) -> Color {
 
 fn hex_color(hex: &str) -> Color {
     let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
-    Color::srgb(
-        ((n >> 16) & 255) as f32 / 255.0,
-        ((n >> 8) & 255) as f32 / 255.0,
-        (n & 255) as f32 / 255.0,
-    )
+    Color::srgb(((n >> 16) & 255) as f32 / 255.0, ((n >> 8) & 255) as f32 / 255.0, (n & 255) as f32 / 255.0)
 }
 
 fn wild_match(pat: &str, name: &str) -> bool {
@@ -1153,11 +1062,19 @@ fn click_expand(
         return;
     }
 
-    let Ok(window) = windows.get_single() else { return; };
-    let Some(cursor) = window.cursor_position() else { return; };
-    let Ok((camera, cam_transform)) = cameras.get_single() else { return; };
+    let Ok(window) = windows.get_single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let Ok((camera, cam_transform)) = cameras.get_single() else {
+        return;
+    };
 
-    let Some(ray) = camera.viewport_to_world(cam_transform, cursor).ok() else { return; };
+    let Some(ray) = camera.viewport_to_world(cam_transform, cursor).ok() else {
+        return;
+    };
 
     let mut best: Option<(f32, PathBuf, Vec3, Vec3)> = None;
     for (pick, transform) in &pickables {
@@ -1166,21 +1083,15 @@ fn click_expand(
         let max = transform.translation + half;
         if let Some(dist) = ray_aabb(ray.origin, *ray.direction, min, max) {
             if best.as_ref().map_or(true, |(d, _, _, _)| dist < *d) {
-                best = Some((
-                    dist,
-                    pick.path.clone(),
-                    transform.translation,
-                    transform.scale,
-                ));
+                best = Some((dist, pick.path.clone(), transform.translation, transform.scale));
             }
         }
     }
 
-    let Some((_, path, _, _)) = best else { return; };
-    let from_path = state
-        .selected
-        .clone()
-        .unwrap_or_else(|| state.root.path.clone());
+    let Some((_, path, _, _)) = best else {
+        return;
+    };
+    let from_path = state.selected.clone().unwrap_or_else(|| state.root.path.clone());
     let (from_pos, from_span) = live_place(&pickables, &from_path);
     state.fly_from = Some(from_path);
     state.fly_from_pos = from_pos;
@@ -1253,12 +1164,7 @@ fn start_deploy(state: &mut AppState, path: &Path, open: bool) {
         state.dirty = true;
         return;
     }
-    state.deploys.push(DeployAnim {
-        path: path.to_path_buf(),
-        from: current,
-        to,
-        elapsed: 0.0,
-    });
+    state.deploys.push(DeployAnim { path: path.to_path_buf(), from: current, to, elapsed: 0.0 });
     state.dirty = true;
 }
 
@@ -1276,11 +1182,7 @@ fn step_deploy(time: Res<Time>, mut state: ResMut<AppState>) {
         let path = state.deploys[i].path.clone();
         let p = (elapsed / 0.5).clamp(0.0, 1.0);
         // colexp.c: open is inverse quadratic, close is quadratic. Half a second.
-        let eased = if to >= from {
-            1.0 - (1.0 - p) * (1.0 - p)
-        } else {
-            p * p
-        };
+        let eased = if to >= from { 1.0 - (1.0 - p) * (1.0 - p) } else { p * p };
         let v = if p >= 1.0 { to } else { from + (to - from) * eased };
         set_deployment(&mut state.root, &path, v);
         if p >= 1.0 {
@@ -1355,16 +1257,16 @@ fn rebuild_layout(
 }
 
 /// After the folder has opened and the meshes exist, glide to it.
-fn fly_to_opened(
-    mut state: ResMut<AppState>,
-    mut orbits: Query<&mut OrbitCamera>,
-    projections: Query<&Projection>,
-) {
+fn fly_to_opened(mut state: ResMut<AppState>, mut orbits: Query<&mut OrbitCamera>, projections: Query<&Projection>) {
     if state.dirty {
         return;
     }
-    let Some(path) = state.fly_to.clone() else { return; };
-    let Some((translation, scale)) = state.fly_to_place else { return; };
+    let Some(path) = state.fly_to.clone() else {
+        return;
+    };
+    let Some((translation, scale)) = state.fly_to_place else {
+        return;
+    };
     if let Some((from_pos, from_scale)) = state.fly_from_place {
         if let Ok(mut orbit) = orbits.get_single_mut() {
             let new_span = from_scale.x.max(from_scale.z).max(0.05);
@@ -1423,11 +1325,7 @@ fn arc_focus(arc: &layout::ArcGeom) -> (Vec3, Vec3) {
     let span = (arc.theta1 - arc.theta0).abs().max(0.02);
     let r = (arc.r0 + arc.r1) * 0.5;
     let translation = Vec3::new(r * mid.cos(), arc.y + arc.height * 0.5, r * mid.sin());
-    let scale = Vec3::new(
-        (r * span).max(0.05),
-        arc.height.max(0.05),
-        (arc.r1 - arc.r0).abs().max(0.05),
-    );
+    let scale = Vec3::new((r * span).max(0.05), arc.height.max(0.05), (arc.r1 - arc.r0).abs().max(0.05));
     (translation, scale)
 }
 
@@ -1435,36 +1333,19 @@ fn toggle_birdseye(orbit: &mut OrbitCamera, root_width: f32, fov: f32) {
     if orbit.birdseye {
         orbit.birdseye = false;
         if let Some(saved) = orbit.saved.take() {
-            fly_between(
-                orbit,
-                saved.focus,
-                saved.yaw,
-                saved.pitch,
-                saved.distance,
-            );
+            fly_between(orbit, saved.focus, saved.yaw, saved.pitch, saved.distance);
         }
         return;
     }
 
-    orbit.saved = Some(SavedCam {
-        yaw: orbit.yaw,
-        pitch: orbit.pitch,
-        distance: orbit.distance,
-        focus: orbit.focus,
-    });
+    orbit.saved = Some(SavedCam { yaw: orbit.yaw, pitch: orbit.pitch, distance: orbit.distance, focus: orbit.focus });
     orbit.birdseye = true;
     // camera_birdseye_view, MapV: phi = 90, theta = 270,
     // distance = field_distance(fov, root width).
     // Yaw 0 with pitch -90 puts label-up toward -Z, so names stay readable.
     let half = (fov * 0.5).max(0.2);
     let distance = (root_width * (0.5 / half.tan())).clamp(2.0, 400.0);
-    fly_between(
-        orbit,
-        orbit.focus,
-        0.0,
-        -std::f32::consts::FRAC_PI_2,
-        distance,
-    );
+    fly_between(orbit, orbit.focus, 0.0, -std::f32::consts::FRAC_PI_2, distance);
 }
 
 fn fly_between(orbit: &mut OrbitCamera, focus: Vec3, yaw: f32, pitch: f32, distance: f32) {
@@ -1486,7 +1367,6 @@ fn fly_between(orbit: &mut OrbitCamera, focus: Vec3, yaw: f32, pitch: f32, dista
     });
 }
 
-
 fn hover_pick(
     windows: Query<&Window>,
     cameras: Query<(&Camera, &GlobalTransform)>,
@@ -1497,13 +1377,19 @@ fn hover_pick(
     if pointer_over_ui(egui.ctx_mut()) {
         return;
     }
-    let Ok(window) = windows.get_single() else { return; };
+    let Ok(window) = windows.get_single() else {
+        return;
+    };
     let Some(cursor) = window.cursor_position() else {
         state.hovered = None;
         return;
     };
-    let Ok((camera, cam_transform)) = cameras.get_single() else { return; };
-    let Some(ray) = camera.viewport_to_world(cam_transform, cursor).ok() else { return; };
+    let Ok((camera, cam_transform)) = cameras.get_single() else {
+        return;
+    };
+    let Some(ray) = camera.viewport_to_world(cam_transform, cursor).ok() else {
+        return;
+    };
 
     let mut best: Option<(f32, PathBuf)> = None;
     for (pick, transform) in &pickables {
@@ -1544,15 +1430,16 @@ fn find_node<'a>(node: &'a node::Node, path: &Path) -> Option<&'a node::Node> {
 /// The directory whose children belong in the file list.
 /// A file points at its parent. Nothing selected means the root.
 fn list_dir<'a>(root: &'a node::Node, selected: Option<&Path>) -> &'a node::Node {
-    let Some(path) = selected else { return root; };
-    let Some(node) = find_node(root, path) else { return root; };
+    let Some(path) = selected else {
+        return root;
+    };
+    let Some(node) = find_node(root, path) else {
+        return root;
+    };
     if node.is_dir() {
         return node;
     }
-    node.path
-        .parent()
-        .and_then(|parent| find_node(root, parent))
-        .unwrap_or(root)
+    node.path.parent().and_then(|parent| find_node(root, parent)).unwrap_or(root)
 }
 
 fn file_rows(dir: &node::Node) -> Vec<FileRow> {
@@ -1605,23 +1492,30 @@ fn face_labels(
     labels: Query<&FaceLabel>,
     mut egui: EguiContexts,
 ) {
-    let Ok(window) = windows.get_single() else { return; };
-    let Ok((camera, cam_transform)) = cameras.get_single() else { return; };
+    let Ok(window) = windows.get_single() else {
+        return;
+    };
+    let Ok((camera, cam_transform)) = cameras.get_single() else {
+        return;
+    };
     let scale = window.scale_factor() as f32;
     if scale <= 0.0 {
         return;
     }
     let ctx = egui.ctx_mut().clone();
-    let painter = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Background,
-        egui::Id::new("face-labels"),
-    ));
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::new("face-labels")));
     let color = egui::Color32::from_rgb(8, 10, 14);
 
     for label in &labels {
-        let Ok(center) = camera.world_to_viewport(cam_transform, label.center) else { continue; };
-        let Ok(end_u) = camera.world_to_viewport(cam_transform, label.center + label.axis_u) else { continue; };
-        let Ok(end_v) = camera.world_to_viewport(cam_transform, label.center + label.axis_v) else { continue; };
+        let Ok(center) = camera.world_to_viewport(cam_transform, label.center) else {
+            continue;
+        };
+        let Ok(end_u) = camera.world_to_viewport(cam_transform, label.center + label.axis_u) else {
+            continue;
+        };
+        let Ok(end_v) = camera.world_to_viewport(cam_transform, label.center + label.axis_v) else {
+            continue;
+        };
         let px_w = (end_u - center).length() / scale;
         let px_h = (end_v - center).length() / scale;
         if px_w < 36.0 || px_h < 12.0 {
@@ -1635,10 +1529,7 @@ fn face_labels(
         let mut shown = label.name.clone();
         for _ in 0..6 {
             let width = ctx.fonts(|fonts| {
-                fonts
-                    .layout_no_wrap(shown.clone(), egui::FontId::proportional(font_size), color)
-                    .rect
-                    .width()
+                fonts.layout_no_wrap(shown.clone(), egui::FontId::proportional(font_size), color).rect.width()
             });
             if width <= px_w * 0.92 {
                 break;
@@ -1651,13 +1542,7 @@ fn face_labels(
                 font_size = (font_size * 0.82).max(10.0);
             }
         }
-        painter.text(
-            pos,
-            egui::Align2::CENTER_CENTER,
-            shown,
-            egui::FontId::proportional(font_size),
-            color,
-        );
+        painter.text(pos, egui::Align2::CENTER_CENTER, shown, egui::FontId::proportional(font_size), color);
     }
 }
 
@@ -1680,133 +1565,119 @@ fn side_panel(
     let mut toggle: Option<PathBuf> = None;
     let mut menu: Option<MenuCmd> = None;
 
-    egui::SidePanel::left("tree_panel")
-        .resizable(true)
-        .default_width(280.0)
-        .show(contexts.ctx_mut(), |ui| {
-            ui.horizontal(|ui| {
-                let mode_label = match state.mode {
-                    layout::LayoutMode::MapV => "MapV",
-                    layout::LayoutMode::TreeV => "TreeV",
+    egui::SidePanel::left("tree_panel").resizable(true).default_width(280.0).show(contexts.ctx_mut(), |ui| {
+        ui.horizontal(|ui| {
+            let mode_label = match state.mode {
+                layout::LayoutMode::MapV => "MapV",
+                layout::LayoutMode::TreeV => "TreeV",
+            };
+            if ui.button(mode_label).clicked() {
+                state.mode = match state.mode {
+                    layout::LayoutMode::MapV => layout::LayoutMode::TreeV,
+                    layout::LayoutMode::TreeV => layout::LayoutMode::MapV,
                 };
-                if ui.button(mode_label).clicked() {
-                    state.mode = match state.mode {
-                        layout::LayoutMode::MapV => layout::LayoutMode::TreeV,
-                        layout::LayoutMode::TreeV => layout::LayoutMode::MapV,
-                    };
-                    state.frame_pending = true;
-                    changed = true;
-                }
-                if ui.button(match state.paint {
+                state.frame_pending = true;
+                changed = true;
+            }
+            if ui
+                .button(match state.paint {
                     Paint::Type => "Type",
                     Paint::Age => "Age",
                     Paint::Wild => "Wild",
-                }).clicked() {
-                    state.paint = match state.paint {
-                        Paint::Type => Paint::Age,
-                        Paint::Age => Paint::Wild,
-                        Paint::Wild => Paint::Type,
-                    };
-                    changed = true;
-                }
-                if ui.button("Back").clicked() && !state.history.is_empty() {
-                    if let Some(prev) = state.history.pop() {
-                        state.backtracking = true;
-                        queue_fly(&mut state, &pickables, prev.clone());
-                        state.selected = Some(prev);
-                        state.dirty = true;
-                    }
-                }
-                if ui.button("Root").clicked() {
-                    let path = state.root.path.clone();
-                    queue_fly(&mut state, &pickables, path.clone());
-                    state.selected = Some(path);
+                })
+                .clicked()
+            {
+                state.paint = match state.paint {
+                    Paint::Type => Paint::Age,
+                    Paint::Age => Paint::Wild,
+                    Paint::Wild => Paint::Type,
+                };
+                changed = true;
+            }
+            if ui.button("Back").clicked() && !state.history.is_empty() {
+                if let Some(prev) = state.history.pop() {
+                    state.backtracking = true;
+                    queue_fly(&mut state, &pickables, prev.clone());
+                    state.selected = Some(prev);
                     state.dirty = true;
                 }
-                if ui.button("Up").clicked() {
-                    if let Some(path) = state.selected.clone().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
-                        if find_node(&state.root, &path).is_some() {
-                            queue_fly(&mut state, &pickables, path.clone());
-                            state.selected = Some(path);
-                            state.dirty = true;
-                        }
-                    }
-                }
-                if ui.toggle_value(&mut bird_on, "Bird's eye").changed() {
-                    if let Ok(mut orbit) = orbits.get_single_mut() {
-                        let fov = match projections.get_single() {
-                            Ok(Projection::Perspective(p)) => p.fov,
-                            _ => std::f32::consts::FRAC_PI_4,
-                        };
-                        let width = match state.mode {
-                            layout::LayoutMode::MapV => layout::View::default().target_width as f32,
-                            layout::LayoutMode::TreeV => 36.0,
-                        };
-                        toggle_birdseye(&mut orbit, width, fov);
-                    }
-                }
-            });
-
-            let avail = ui.available_height();
-            let tree_h = (avail * 0.55).clamp(100.0, avail - 96.0);
-            ui.label(egui::RichText::new("Directory tree").small());
-            egui::ScrollArea::vertical()
-                .id_salt("dir_tree")
-                .max_height(tree_h)
-                .show(ui, |ui| {
-                    show_dirs(
-                        ui,
-                        &mut state.root,
-                        selected_now.as_deref(),
-                        0,
-                        &mut select,
-                        &mut toggle,
-                        &mut menu,
-                    );
-                });
-
-            ui.separator();
-            ui.label(egui::RichText::new(format!("{list_name}  {count}")).small());
-            egui::ScrollArea::vertical()
-                .id_salt("file_list")
-                .max_height((avail - tree_h).max(80.0))
-                .show(ui, |ui| {
-                    for row in &rows {
-                        let text = format!("{:<4}  {:<8}  {}", row.kind, row.size, row.name);
-                        let on = state.selected.as_ref() == Some(&row.path);
-                        let resp = ui.selectable_label(on, text);
-                        if resp.clicked() {
-                            select = Some(row.path.clone());
-                        }
-                        resp.context_menu(|ui| {
-                            fill_menu(ui, &row.path, row.is_dir, row.expanded, row.has_sub, &mut menu);
-                        });
-                    }
-                });
-            ui.separator();
-            ui.label("Change root");
-            ui.text_edit_singleline(&mut state.root_input);
-            if ui.button("Scan").clicked() {
-                match scan::scan(Path::new(&state.root_input)) {
-                    Ok(root) => {
-                        state.root_input = root.path.display().to_string();
-                        state.root = root;
-                        state.selected = None;
-                        state.hovered = None;
-                        state.history.clear();
-                        state.deploys.clear();
-                        state.props = None;
-                        state.root_error.clear();
-                        state.frame_pending = true;
+            }
+            if ui.button("Root").clicked() {
+                let path = state.root.path.clone();
+                queue_fly(&mut state, &pickables, path.clone());
+                state.selected = Some(path);
+                state.dirty = true;
+            }
+            if ui.button("Up").clicked() {
+                if let Some(path) = state.selected.clone().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+                    if find_node(&state.root, &path).is_some() {
+                        queue_fly(&mut state, &pickables, path.clone());
+                        state.selected = Some(path);
                         state.dirty = true;
                     }
-                    Err(err) => state.root_error = err.to_string(),
                 }
             }
-            if !state.root_error.is_empty() {
-                ui.label(egui::RichText::new(&state.root_error).small().color(egui::Color32::LIGHT_RED));
+            if ui.toggle_value(&mut bird_on, "Bird's eye").changed() {
+                if let Ok(mut orbit) = orbits.get_single_mut() {
+                    let fov = match projections.get_single() {
+                        Ok(Projection::Perspective(p)) => p.fov,
+                        _ => std::f32::consts::FRAC_PI_4,
+                    };
+                    let width = match state.mode {
+                        layout::LayoutMode::MapV => layout::View::default().target_width as f32,
+                        layout::LayoutMode::TreeV => 36.0,
+                    };
+                    toggle_birdseye(&mut orbit, width, fov);
+                }
             }
         });
+
+        let avail = ui.available_height();
+        let tree_h = (avail * 0.55).clamp(100.0, avail - 96.0);
+        ui.label(egui::RichText::new("Directory tree").small());
+        egui::ScrollArea::vertical().id_salt("dir_tree").max_height(tree_h).show(ui, |ui| {
+            show_dirs(ui, &mut state.root, selected_now.as_deref(), 0, &mut select, &mut toggle, &mut menu);
+        });
+
+        ui.separator();
+        ui.label(egui::RichText::new(format!("{list_name}  {count}")).small());
+        egui::ScrollArea::vertical().id_salt("file_list").max_height((avail - tree_h).max(80.0)).show(ui, |ui| {
+            for row in &rows {
+                let text = format!("{:<4}  {:<8}  {}", row.kind, row.size, row.name);
+                let on = state.selected.as_ref() == Some(&row.path);
+                let resp = ui.selectable_label(on, text);
+                if resp.clicked() {
+                    select = Some(row.path.clone());
+                }
+                resp.context_menu(|ui| {
+                    fill_menu(ui, &row.path, row.is_dir, row.expanded, row.has_sub, &mut menu);
+                });
+            }
+        });
+        ui.separator();
+        ui.label("Change root");
+        ui.text_edit_singleline(&mut state.root_input);
+        if ui.button("Scan").clicked() {
+            match scan::scan(Path::new(&state.root_input)) {
+                Ok(root) => {
+                    state.root_input = root.path.display().to_string();
+                    state.root = root;
+                    state.selected = None;
+                    state.hovered = None;
+                    state.history.clear();
+                    state.deploys.clear();
+                    state.props = None;
+                    state.root_error.clear();
+                    state.frame_pending = true;
+                    state.dirty = true;
+                }
+                Err(err) => state.root_error = err.to_string(),
+            }
+        }
+        if !state.root_error.is_empty() {
+            ui.label(egui::RichText::new(&state.root_error).small().color(egui::Color32::LIGHT_RED));
+        }
+    });
 
     if let Some(cmd) = menu {
         apply_menu(&mut state, &pickables, cmd);
@@ -1841,14 +1712,7 @@ enum MenuCmd {
 }
 
 /// dialog.c context_menu. Right click on a row, not on the view.
-fn fill_menu(
-    ui: &mut egui::Ui,
-    path: &Path,
-    is_dir: bool,
-    expanded: bool,
-    has_sub: bool,
-    menu: &mut Option<MenuCmd>,
-) {
+fn fill_menu(ui: &mut egui::Ui, path: &Path, is_dir: bool, expanded: bool, has_sub: bool, menu: &mut Option<MenuCmd>) {
     if is_dir {
         if expanded {
             if ui.button("Collapse").clicked() {
@@ -1940,53 +1804,38 @@ fn collapse_all(node: &mut node::Node, path: &Path, inside: bool) {
 fn show_props(ctx: &egui::Context, state: &mut AppState) {
     let Some(path) = state.props.clone() else { return };
     let snap = find_node(&state.root, &path).map(|node| {
-        (
-            node.name.clone(),
-            node.kind.clone(),
-            node.size,
-            node.subtree_size,
-            node.children.len(),
-            node.is_dir(),
-        )
+        (node.name.clone(), node.kind.clone(), node.size, node.subtree_size, node.children.len(), node.is_dir())
     });
     let Some((name, kind, size, subtree, kids, is_dir)) = snap else {
         state.props = None;
         return;
     };
     let meta = std::fs::symlink_metadata(&path).ok();
-    let link = if matches!(kind, node::NodeType::Symlink) {
-        std::fs::read_link(&path).ok()
-    } else {
-        None
-    };
+    let link = if matches!(kind, node::NodeType::Symlink) { std::fs::read_link(&path).ok() } else { None };
     let mut open = true;
-    egui::Window::new("Properties")
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .show(ctx, |ui| {
-            ui.label(egui::RichText::new(&name).strong());
-            ui.label(kind_name(&kind));
-            ui.label(path.display().to_string());
-            if is_dir {
-                ui.label(format!("Total size  {}", human_size(subtree)));
-                ui.label(format!("Contains  {}", node_count(kids)));
-            } else {
-                ui.label(format!("Size  {}", human_size(size)));
-                if let Some(meta) = meta.as_ref() {
-                    use std::os::unix::fs::MetadataExt;
-                    ui.label(format!("Allocation  {}", human_size(meta.blocks() * 512)));
-                }
-            }
+    egui::Window::new("Properties").open(&mut open).collapsible(false).resizable(true).show(ctx, |ui| {
+        ui.label(egui::RichText::new(&name).strong());
+        ui.label(kind_name(&kind));
+        ui.label(path.display().to_string());
+        if is_dir {
+            ui.label(format!("Total size  {}", human_size(subtree)));
+            ui.label(format!("Contains  {}", node_count(kids)));
+        } else {
+            ui.label(format!("Size  {}", human_size(size)));
             if let Some(meta) = meta.as_ref() {
                 use std::os::unix::fs::MetadataExt;
-                ui.label(format!("Owner  uid {}", meta.uid()));
-                ui.label(format!("Group  gid {}", meta.gid()));
+                ui.label(format!("Allocation  {}", human_size(meta.blocks() * 512)));
             }
-            if let Some(target) = &link {
-                ui.label(format!("Points to  {}", target.display()));
-            }
-        });
+        }
+        if let Some(meta) = meta.as_ref() {
+            use std::os::unix::fs::MetadataExt;
+            ui.label(format!("Owner  uid {}", meta.uid()));
+            ui.label(format!("Group  gid {}", meta.gid()));
+        }
+        if let Some(target) = &link {
+            ui.label(format!("Points to  {}", target.display()));
+        }
+    });
     if !open {
         state.props = None;
     }
@@ -2092,10 +1941,7 @@ fn print_tree(node: &node::Node, depth: usize) {
         node::NodeType::Unknown => "?",
     };
     let exp = if node.expanded { "+" } else { "-" };
-    println!(
-        "{}{} [{}] {} size={} subtree={}",
-        indent, node.name, kind, exp, node.size, node.subtree_size
-    );
+    println!("{}{} [{}] {} size={} subtree={}", indent, node.name, kind, exp, node.size, node.subtree_size);
     for child in &node.children {
         print_tree(child, depth + 1);
     }

@@ -24,11 +24,11 @@
 // and the GNU General Public License along with this program, in the files
 // COPYING.LESSER and COPYING. If not, see <https://www.gnu.org/licenses/>.
 
+use crate::node::{Node, NodeType};
+use jwalk::WalkDir;
 use std::collections::HashMap;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
-use jwalk::WalkDir;
-use crate::node::{Node, NodeType};
 
 pub fn scan(root: &Path) -> Result<Node, std::io::Error> {
     let mut nodes: HashMap<PathBuf, Node> = HashMap::new();
@@ -60,11 +60,7 @@ pub fn scan(root: &Path) -> Result<Node, std::io::Error> {
         let size = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
         let mtime = metadata.and_then(|m| m.modified().ok());
 
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
 
         let mut node = Node::new(name, path.clone(), kind);
         node.size = size;
@@ -82,10 +78,7 @@ pub fn scan(root: &Path) -> Result<Node, std::io::Error> {
     for path in &all_paths {
         if let Some(parent_path) = path.parent() {
             if nodes.contains_key(parent_path) {
-                children_map
-                    .entry(parent_path.to_path_buf())
-                    .or_default()
-                    .push(path.clone());
+                children_map.entry(parent_path.to_path_buf()).or_default().push(path.clone());
             }
         }
     }

@@ -317,11 +317,7 @@ fn pack_rects(dir: &Node) -> Vec<Placed> {
             let node_area = scale * block.bytes;
             let k = bx + by;
             let disc = k * k - 4.0 * (block.area - node_area);
-            let border = if disc > 0.0 {
-                0.25 * (k - disc.sqrt())
-            } else {
-                0.0
-            };
+            let border = if disc > 0.0 { 0.25 * (k - disc.sqrt()) } else { 0.0 };
             let child = &dir.children[block.index];
             let height = if child.is_dir() { DIR_HEIGHT } else { LEAF_HEIGHT };
             placed.push(Placed {
@@ -366,24 +362,10 @@ fn emit_mapv(root: &Node, view: &View, span: (u64, u64)) -> LayoutResult {
     push_box(root, 0.0, true, xy, z_scale, 0.0, span, &mut boxes);
     emit_children(root, 0.0, xy, z_scale, view.gap, span, &mut boxes);
 
-    LayoutResult {
-        boxes,
-        lines: Vec::new(),
-        arcs: Vec::new(),
-        span: view.target_width as f32,
-        focus: [0.0, 0.0, 0.0],
-    }
+    LayoutResult { boxes, lines: Vec::new(), arcs: Vec::new(), span: view.target_width as f32, focus: [0.0, 0.0, 0.0] }
 }
 
-fn emit_children(
-    dir: &Node,
-    z0: f64,
-    xy: f64,
-    z_scale: f64,
-    gap: f64,
-    span: (u64, u64),
-    out: &mut Vec<BoxGeom>,
-) {
+fn emit_children(dir: &Node, z0: f64, xy: f64, z_scale: f64, gap: f64, span: (u64, u64), out: &mut Vec<BoxGeom>) {
     let Some(geom) = dir.map else {
         return;
     };
@@ -527,33 +509,9 @@ pub fn treev_layout(root: &Node, span: (u64, u64)) -> LayoutResult {
     let mut arcs = Vec::new();
     let mut max_r = core + SPACING_D;
     if root.expanded {
-        tv_emit(
-            root,
-            core + SPACING_D,
-            90.0,
-            0.0,
-            true,
-            &mut boxes,
-            &mut arcs,
-            &mut max_r,
-            span,
-            None,
-        );
+        tv_emit(root, core + SPACING_D, 90.0, 0.0, true, &mut boxes, &mut arcs, &mut max_r, span, None);
     } else {
-        tv_leaf(
-            root,
-            core,
-            0.5 * SPACING_D,
-            90.0,
-            0.0,
-            true,
-            false,
-            1.0,
-            &mut boxes,
-            &mut max_r,
-            span,
-            None,
-        );
+        tv_leaf(root, core, 0.5 * SPACING_D, 90.0, 0.0, true, false, 1.0, &mut boxes, &mut max_r, span, None);
     }
 
     let scale = 18.0 / max_r.max(1.0);
@@ -573,13 +531,7 @@ pub fn treev_layout(root: &Node, span: (u64, u64)) -> LayoutResult {
     }
 
     let (focus, span) = treev_frame(&arcs, &boxes);
-    LayoutResult {
-        boxes,
-        lines: Vec::new(),
-        arcs,
-        span,
-        focus,
-    }
+    LayoutResult { boxes, lines: Vec::new(), arcs, span, focus }
 }
 
 /// First TreeV view looks at the root platform, not the empty core.
@@ -708,9 +660,7 @@ fn tv_depth(a: f64, r: f64, w: f64) -> f64 {
     let w2 = w * w;
     let w3 = w2 * w;
     let w4 = w2 * w2;
-    let ka = 72.0 * (a * r - w * (a + r)) - 64.0 * r3 + 48.0 * r2 * w - 36.0 * w2
-        + 24.0 * r * w2
-        - 8.0 * w3;
+    let ka = 72.0 * (a * r - w * (a + r)) - 64.0 * r3 + 48.0 * r2 * w - 36.0 * w2 + 24.0 * r * w2 - 8.0 * w3;
     let t1 = 72.0 * a * w2 - 132.0 * a * r * w2 - 240.0 * a * w * r3 + 120.0 * a * w2 * r2
         - 24.0 * a2 * w * r
         - 60.0 * w3 * r;
@@ -727,9 +677,7 @@ fn tv_depth(a: f64, r: f64, w: f64) -> f64 {
     if kd.abs() < 1e-9 {
         return -1.0;
     }
-    (-w - 2.0 * r) / 3.0
-        + ((8.0 * r2 - 4.0 * w * r + 2.0 * w2) / 3.0 + 4.0 * a + 2.0 * w) * kc / kd
-        + kc * kd / 6.0
+    (-w - 2.0 * r) / 3.0 + ((8.0 * r2 - 4.0 * w * r + 2.0 * w2) / 3.0 + 4.0 * a + 2.0 * w) * kc / kd + kc * kd / 6.0
 }
 
 fn tv_emit(
@@ -750,17 +698,7 @@ fn tv_emit(
 
     let (depth, arc) = tv_fit(node.children.len().max(1), r0);
     let half = 0.5 * arc;
-    arcs.push(raw_arc(
-        r0,
-        r0 + depth,
-        abs_deg - half,
-        abs_deg + half,
-        z0,
-        PLATFORM_H,
-        node,
-        false,
-        true,
-    ));
+    arcs.push(raw_arc(r0, r0 + depth, abs_deg - half, abs_deg + half, z0, PLATFORM_H, node, false, true));
     stamp_arc(arcs, grow);
     *max_r = max_r.max(r0 + depth);
 
@@ -769,17 +707,7 @@ fn tv_emit(
     if incoming {
         let stem_r = r0 - 0.5 * SPACING_D;
         let stem_half = tv_half_deg(BRANCH, (stem_r + r0) * 0.5);
-        arcs.push(raw_arc(
-            stem_r,
-            r0,
-            abs_deg - stem_half,
-            abs_deg + stem_half,
-            z0,
-            48.0,
-            node,
-            true,
-            false,
-        ));
+        arcs.push(raw_arc(stem_r, r0, abs_deg - stem_half, abs_deg + stem_half, z0, 48.0, node, true, false));
         stamp_arc(arcs, grow);
     }
 
@@ -840,11 +768,7 @@ fn tv_emit(
             let t = (abs_deg + theta).to_radians();
             leaf_at.push((
                 child.path.clone(),
-                [
-                    (pos_r * t.cos()) as f32,
-                    (z0 + PLATFORM_H) as f32,
-                    (pos_r * t.sin()) as f32,
-                ],
+                [(pos_r * t.cos()) as f32, (z0 + PLATFORM_H) as f32, (pos_r * t.sin()) as f32],
             ));
             theta -= inter;
         }
@@ -879,41 +803,17 @@ fn tv_emit(
         first = Some(first.unwrap_or(rel));
         last = Some(rel);
         let child_grow = if (child.deployment as f64) < 0.98 {
-            leaf_at
-                .iter()
-                .find(|(path, _)| path == &child.path)
-                .map(|(_, anchor)| (child.deployment, *anchor))
+            leaf_at.iter().find(|(path, _)| path == &child.path).map(|(_, anchor)| (child.deployment, *anchor))
         } else {
             grow
         };
-        tv_emit(
-            child,
-            child_r,
-            abs_deg + rel,
-            z0,
-            true,
-            boxes,
-            arcs,
-            max_r,
-            span,
-            child_grow,
-        );
+        tv_emit(child, child_r, abs_deg + rel, z0, true, boxes, arcs, max_r, span, child_grow);
     }
     if let (Some(a), Some(b)) = (first, last) {
         let r1 = r0 + depth;
         let mid_r = r1 + 0.5 * SPACING_D;
         let half_w = tv_half_deg(BRANCH, mid_r);
-        arcs.push(raw_arc(
-            r1,
-            mid_r,
-            abs_deg - half_w,
-            abs_deg + half_w,
-            z0,
-            48.0,
-            node,
-            true,
-            false,
-        ));
+        arcs.push(raw_arc(r1, mid_r, abs_deg - half_w, abs_deg + half_w, z0, 48.0, node, true, false));
         stamp_arc(arcs, grow);
         let pad = tv_half_deg(BRANCH, mid_r - 0.5 * BRANCH);
         // theta0 = min(0, first), theta1 = max(0, last). The arc always
