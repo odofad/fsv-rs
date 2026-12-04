@@ -530,6 +530,21 @@ fn platform_floor_exception_is_recorded() {
     }
 }
 
+/// mapv_init_recursive starts at the right/rear corner. On screen, with
+/// the camera in front, the first block is to the right of the second,
+/// and the first row is behind the second.
+#[test]
+fn mapv_starts_at_the_right_rear_on_screen() {
+    let mut root = fixture("small");
+    layout::build_mapv(&mut root);
+    let centre = |path: &str| {
+        let map = root.find(std::path::Path::new(path)).and_then(|n| n.map).expect("placed");
+        crate::coords::world(((map.c0x + map.c1x) * 0.5) as f32, ((map.c0y + map.c1y) * 0.5) as f32, 0.0)
+    };
+    assert!(centre("root/src").x > centre("root/docs").x, "first block on the right");
+    assert!(centre("root/docs/notes").z < centre("root/docs/readme").z, "first row at the rear");
+}
+
 /// Closed directories are blocks and keep their files hidden; an open one
 /// is a platform and leaves a flat tile on its parent.
 #[test]

@@ -54,7 +54,8 @@ pub fn spawn_label(p: &mut Painter, geom: &layout::BoxGeom, translation: Vec3, s
         return;
     }
     let center = Vec3::new(translation.x, translation.y + scale.y * 0.5 + 0.006, translation.z);
-    spawn_flat_label(p, &shown, center, geom.yaw, width, depth, [12, 12, 16, 255]);
+    // text_draw_straight_rotated: across the radius, tops out.
+    spawn_flat_label(p, &shown, center, coords::along_curve(geom.yaw), width, depth, [12, 12, 16, 255]);
 }
 
 /// Keep the bitmap's shape. A long name shrinks instead of being squashed.
@@ -141,12 +142,14 @@ pub fn spawn_curved_label(p: &mut Painter, arc: &layout::ArcGeom) {
     let r = (arc.r0 - glyph * 0.65).max(0.25);
     let step = (glyph / r).min(usable / n as f32);
     let mid = (arc.theta0 + arc.theta1) * 0.5;
-    let start = mid - step * (n as f32 - 1.0) * 0.5;
+    // text_draw_curved: the first letter at the largest angle, so the
+    // name runs clockwise.
+    let start = mid + step * (n as f32 - 1.0) * 0.5;
     for (i, ch) in chars.into_iter().enumerate() {
         if ch == ' ' {
             continue;
         }
-        let t = start + step * i as f32;
+        let t = start - step * i as f32;
         let pos = coords::world_polar(r, t, wire_top + 0.03);
         spawn_flat_label(p, &ch.to_string(), pos, coords::along_curve(t), glyph, glyph, [255, 255, 255, 255]);
     }

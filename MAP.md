@@ -118,6 +118,8 @@ Matches the C:
 - TreeV leaf edges: 256 for a block, 224 for the flat tile an open directory leaves on its parent.
 - TreeV wires where nothing is opening: the stem in, the stem out, the arc across the open children with its square corners. The C stems are rectangles and the port's are thin arcs; they agree to within a unit at the corners.
 
+- Orientation (3.1, fixed): layout coordinates become Bevy's through a rotation in `coords.rs`, so MapV starts at the right/rear corner on screen, TreeV leaves have their +x along the radius, and leaf and platform names run clockwise with the tops of the letters out, as tmaptext.c draws them.
+
 Differs from the C (port-strategy Phase 3):
 
 - **3.8** A child platform's arc width. `treev_arrange` shapes it at the radius the parent's estimated depth gives (`treev_reshape_platform`). `treev_build_dir` rewrites the parent's depth only afterwards, during the first draw. The port uses the final depth for both. Example: `small` `root/docs`, C 4.9059 degrees, port 4.8171. Every angle that follows from it moves too: sibling platforms, their leaves, the wire arcs. In `wide` the angles are off by up to 1.44 degrees, and each of the 30 narrower platforms needs one more row of leaves, 384 deeper.
