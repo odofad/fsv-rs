@@ -213,7 +213,7 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    commands.insert_resource(AmbientLight { color: Color::WHITE, brightness: 400.0, ..default() });
+    commands.insert_resource(AmbientLight { color: Color::WHITE, brightness: 400.0 });
 
     commands.spawn((
         DirectionalLight { illuminance: 22_000.0, shadows_enabled: false, ..default() },
@@ -412,6 +412,7 @@ fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
     a + d * t
 }
 
+#[expect(clippy::too_many_lines, reason = "port-strategy 2.7 moves this into render.rs and splits it")]
 fn spawn_geometry(
     commands: &mut Commands,
     state: &mut AppState,
@@ -662,6 +663,7 @@ fn fit_label(max_w: f32, max_d: f32, chars: usize) -> (f32, f32) {
 fn label_yaw(theta: f32) -> f32 {
     (-theta.cos()).atan2(-theta.sin())
 }
+#[expect(clippy::too_many_arguments, reason = "port-strategy 2.7 moves this into labels.rs")]
 fn spawn_flat_label(
     commands: &mut Commands,
     meshes: &mut ResMut<Assets<Mesh>>,
@@ -1082,7 +1084,7 @@ fn click_expand(
         let min = transform.translation - half;
         let max = transform.translation + half;
         if let Some(dist) = ray_aabb(ray.origin, *ray.direction, min, max) {
-            if best.as_ref().map_or(true, |(d, _, _, _)| dist < *d) {
+            if best.as_ref().is_none_or(|(d, _, _, _)| dist < *d) {
                 best = Some((dist, pick.path.clone(), transform.translation, transform.scale));
             }
         }
@@ -1301,7 +1303,7 @@ fn live_place(pickables: &Query<(&Pickable, &Transform)>, path: &Path) -> (Vec3,
         }
         let span = transform.scale.x.max(transform.scale.z);
         let area = transform.scale.x * transform.scale.z;
-        if best.as_ref().map_or(true, |(a, _, _)| area > *a) {
+        if best.as_ref().is_none_or(|(a, _, _)| area > *a) {
             best = Some((area, transform.translation, span));
         }
     }
@@ -1310,11 +1312,11 @@ fn live_place(pickables: &Query<(&Pickable, &Transform)>, path: &Path) -> (Vec3,
 
 fn note_place(state: &mut AppState, path: &Path, translation: Vec3, scale: Vec3) {
     let area = scale.x * scale.z;
-    if state.fly_from.as_deref() == Some(path.as_ref()) && area >= state.fly_from_area {
+    if state.fly_from.as_deref() == Some(path) && area >= state.fly_from_area {
         state.fly_from_area = area;
         state.fly_from_place = Some((translation, scale));
     }
-    if state.fly_to.as_deref() == Some(path.as_ref()) && area >= state.fly_to_area {
+    if state.fly_to.as_deref() == Some(path) && area >= state.fly_to_area {
         state.fly_to_area = area;
         state.fly_to_place = Some((translation, scale));
     }
@@ -1397,7 +1399,7 @@ fn hover_pick(
         let min = transform.translation - half;
         let max = transform.translation + half;
         if let Some(dist) = ray_aabb(ray.origin, *ray.direction, min, max) {
-            if best.as_ref().map_or(true, |(d, _)| dist < *d) {
+            if best.as_ref().is_none_or(|(d, _)| dist < *d) {
                 best = Some((dist, pick.path.clone()));
             }
         }
@@ -1498,7 +1500,7 @@ fn face_labels(
     let Ok((camera, cam_transform)) = cameras.get_single() else {
         return;
     };
-    let scale = window.scale_factor() as f32;
+    let scale = window.scale_factor();
     if scale <= 0.0 {
         return;
     }
@@ -1546,6 +1548,7 @@ fn face_labels(
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "port-strategy 2.7 moves this into panel.rs and splits it")]
 fn side_panel(
     mut contexts: EguiContexts,
     mut state: ResMut<AppState>,

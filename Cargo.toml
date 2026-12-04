@@ -2,6 +2,7 @@
 name = "fsv-rs"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
 license = "LGPL-3.0-or-later"
 
 [dependencies]
@@ -10,3 +11,8 @@ bevy_egui = "0.31"
 jwalk = "0.8"
 clap = { version = "4", features = ["derive"] }
 font8x8 = "0.3"
+
+[lints.clippy]
+too_many_lines = "warn"
+unwrap_used = "warn"
+fn_params_excessive_bools = "warn"

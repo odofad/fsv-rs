@@ -46,7 +46,7 @@ Refactoring only. The picture does not change. A before-and-after dump of the la
 3. **Camera as functions.** `begin_fly`, `fly_between`, `toggle_birdseye`, `step_fly` and the framing in `apply_frame` become plain functions on a camera pose, in `camera.rs`.
 4. **Picking as functions.** The ray tests move to `pick.rs`. One function, used by both click and hover.
 5. **Tree access.** One way to find a node by path. `deployment_of`, `set_deployment`, `set_expanded`, `is_expanded_dir`, `is_dir_path` and `find_node` use it. `NodeType::name()` replaces the three `match` blocks.
-6. **Leaf arguments.** `tv_leaf`'s 12 arguments become a struct and a `LeafShape` enum. `tv_emit` is split along the C's own functions: platform, rows, in-branch, out-branch.
+6. **Long argument lists.** `tv_leaf`'s 12 arguments become a struct and a `LeafShape` enum. `push_box`, `raw_arc` and `tv_emit` get structs too. `tv_emit` is split along the C's own functions: platform, rows, in-branch, out-branch.
 7. **Split `main.rs`.** Into `render.rs`, `labels.rs`, `color.rs` and `panel.rs`, one module per commit.
 
 After this phase, `main.rs` sets up the app and nothing else.

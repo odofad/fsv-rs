@@ -381,6 +381,7 @@ fn emit_children(dir: &Node, z0: f64, xy: f64, z_scale: f64, gap: f64, span: (u6
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "port-strategy 2.6 turns these into a struct")]
 fn push_box(
     node: &Node,
     z0: f64,
@@ -560,6 +561,7 @@ fn tv_half_deg(width: f64, radius: f64) -> f64 {
     (180.0 * width / std::f64::consts::PI) / radius.max(1.0) * 0.5
 }
 
+#[expect(clippy::too_many_arguments, reason = "port-strategy 2.6 turns these into a struct")]
 fn raw_arc(
     r0: f64,
     r1: f64,
@@ -680,6 +682,11 @@ fn tv_depth(a: f64, r: f64, w: f64) -> f64 {
     (-w - 2.0 * r) / 3.0 + ((8.0 * r2 - 4.0 * w * r + 2.0 * w2) / 3.0 + 4.0 * a + 2.0 * w) * kc / kd + kc * kd / 6.0
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "port-strategy 2.6 splits it along the C functions"
+)]
 fn tv_emit(
     node: &Node,
     r0: f64,
@@ -844,7 +851,7 @@ const PITCH: f64 = 1.5 * LEAF;
 const SPACING_W: f64 = 512.0;
 const SPACING_D: f64 = 2048.0;
 
-fn stamp_arc(arcs: &mut Vec<ArcGeom>, grow: Option<(f32, [f32; 3])>) {
+fn stamp_arc(arcs: &mut [ArcGeom], grow: Option<(f32, [f32; 3])>) {
     let Some((s, anchor)) = grow else { return };
     let Some(arc) = arcs.last_mut() else { return };
     arc.grow = s;
@@ -866,6 +873,7 @@ fn tv_leaf_height(node: &Node) -> f64 {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "port-strategy 2.6 turns these into a struct and a LeafShape")]
 fn tv_leaf(
     node: &Node,
     r0: f64,
