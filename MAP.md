@@ -122,6 +122,8 @@ Matches the C:
 
 - Picking (3.2, fixed; fsv uses OpenGL selection): a leaf is tested as its own turned box, a platform as its arc. A click in the empty corner of a platform's bounding box no longer picks it.
 
+- Back (3.3, fixed): every move, a click in the view included, goes on the history, and Back never stays on the node already shown.
+
 Differs from the C (port-strategy Phase 3):
 
 - **3.8** A child platform's arc width. `treev_arrange` shapes it at the radius the parent's estimated depth gives (`treev_reshape_platform`). `treev_build_dir` rewrites the parent's depth only afterwards, during the first draw. The port uses the final depth for both. Example: `small` `root/docs`, C 4.9059 degrees, port 4.8171. Every angle that follows from it moves too: sibling platforms, their leaves, the wire arcs. In `wide` the angles are off by up to 1.44 degrees, and each of the 30 narrower platforms needs one more row of leaves, 384 deeper.

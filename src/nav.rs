@@ -33,8 +33,8 @@
 //! rebuild reports both through `note_place`; `ready_flight` hands them to
 //! the camera once both are known.
 //!
-//! A click in the view goes through `go_from_view`, which does not record
-//! history. That is the Back bug port-strategy 3.3 fixes, here.
+//! A click in the view, the panel, the menu and the toolbar all go
+//! through `go`, so Back retraces every move.
 
 use std::path::{Path, PathBuf};
 
@@ -106,36 +106,29 @@ impl Nav {
         !self.history.is_empty()
     }
 
-    /// Select `path` from the panel, the menu or the toolbar, and fly there.
-    /// The node left behind goes on the history. `place` says where a node
-    /// is on screen now.
+    /// Select `path`, from the view, the panel, the menu or the toolbar,
+    /// and fly there. The node left behind goes on the history, unless
+    /// this move is Back. `place` says where a node is on screen now.
     pub fn go(&mut self, path: PathBuf, place: impl Fn(&Path) -> (Vec3, f32)) {
         let from_path = self.current();
-        if from_path != path {
-            if self.backtracking {
-                self.backtracking = false;
-            } else if self.history.last() != Some(&from_path) {
-                self.history.push(from_path.clone());
-            }
+        let backtracking = std::mem::take(&mut self.backtracking);
+        if from_path != path && !backtracking && self.history.last() != Some(&from_path) {
+            self.history.push(from_path.clone());
         }
         self.start_flight(from_path, path.clone(), &place);
         self.selected = Some(path);
     }
 
-    /// Select `path` from a click in the view, and fly there. Records no
-    /// history: port-strategy 3.3.
-    pub fn go_from_view(&mut self, path: PathBuf, place: impl Fn(&Path) -> (Vec3, f32)) {
-        let from_path = self.current();
-        self.start_flight(from_path, path.clone(), &place);
-        self.selected = Some(path);
-    }
-
-    /// Back: fly to the last node on the history, without recording the
-    /// one left behind.
+    /// Back: fly to the last node on the history that is not the one shown,
+    /// without recording the one left behind.
     pub fn back(&mut self, place: impl Fn(&Path) -> (Vec3, f32)) {
-        if let Some(prev) = self.history.pop() {
-            self.backtracking = true;
-            self.go(prev, place);
+        let current = self.current();
+        while let Some(prev) = self.history.pop() {
+            if prev != current {
+                self.backtracking = true;
+                self.go(prev, place);
+                return;
+            }
         }
     }
 
@@ -241,18 +234,33 @@ mod tests {
         assert!(nav.ready_flight().is_none(), "taken");
     }
 
-    /// A click in the view, then Back. Today the click is not recorded, so
-    /// Back pops the node already shown and the next move is lost too.
+    /// A click in the view, then Back. The click used to go unrecorded, so
+    /// Back popped the node already shown and lost the next move as well.
     #[test]
-    #[ignore = "port-strategy 3.3: view clicks do not go on the history"]
     fn back_after_a_view_click_returns_to_where_the_click_left() {
         let mut nav = nav();
         nav.go("root/a".into(), nowhere);
-        nav.go_from_view("root".into(), nowhere);
+        nav.go("root".into(), nowhere);
         nav.back(nowhere);
         assert_eq!(at(&nav), PathBuf::from("root/a"));
         nav.go("root/b".into(), nowhere);
         nav.back(nowhere);
         assert_eq!(at(&nav), PathBuf::from("root/a"), "the move after Back was recorded");
+    }
+
+    #[test]
+    fn back_never_stays_put() {
+        let mut nav = nav();
+        nav.go("root/a".into(), nowhere);
+        nav.go("root".into(), nowhere);
+        nav.go("root/b".into(), nowhere);
+        nav.go("root".into(), nowhere);
+        // History: root, a, root, b. Shown: root.
+        nav.back(nowhere);
+        assert_eq!(at(&nav), PathBuf::from("root/b"));
+        nav.back(nowhere);
+        assert_eq!(at(&nav), PathBuf::from("root"));
+        nav.back(nowhere);
+        assert_eq!(at(&nav), PathBuf::from("root/a"));
     }
 }

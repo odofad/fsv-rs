@@ -211,7 +211,7 @@ pub fn click_expand(
         return;
     };
     let path = path.to_path_buf();
-    state.nav.go_from_view(path.clone(), |p| live_place(&pickables, p));
+    state.nav.go(path.clone(), |p| live_place(&pickables, p));
     let open_dir = state.root.is_open_dir(&path);
     state.dirty = true;
     if !open_dir {
