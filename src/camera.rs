@@ -28,8 +28,10 @@
 //! manual moves, as plain functions on `OrbitCamera`. The two systems at
 //! the end only read input and call them.
 //!
-//! The limits here are fixed world units, not sizes from the target, and
-//! near and far follow the engine; port-strategy 3.4 changes both.
+//! Limits are camera.c's, in original units: the closest the camera gets
+//! is 16 units (`camera_dolly`), and near and far follow the distance. A
+//! layout reports how many world units one original unit is; the orbit
+//! system turns that into `OrbitCamera::min_distance`.
 
 use std::f32::consts::PI;
 
@@ -38,6 +40,20 @@ use bevy::prelude::*;
 use bevy_egui::EguiContexts;
 
 use crate::{layout, node, AppState};
+
+/// camera.c camera_dolly: the closest the camera gets, in original units.
+pub const MIN_DISTANCE: f32 = 16.0;
+/// The farthest the wheel goes, in world units. The scene is about 20 wide.
+const MAX_DISTANCE: f32 = 400.0;
+/// camera.h NEAR_TO_DISTANCE_RATIO and FAR_TO_NEAR_RATIO.
+const NEAR_TO_DISTANCE: f32 = 0.5;
+const FAR_TO_NEAR: f32 = 128.0;
+
+/// Near and far clip for a camera this far from its target, as camera.c sets them.
+pub fn clip_planes(distance: f32) -> (f32, f32) {
+    let near = NEAR_TO_DISTANCE * distance;
+    (near, FAR_TO_NEAR * near)
+}
 
 struct FlyTo {
     start_focus: Vec3,
@@ -72,6 +88,9 @@ pub struct OrbitCamera {
     pub birdseye: bool,
     /// Camera pose from just before the bird's-eye toggle went on.
     saved: Option<SavedCam>,
+    /// The closest the camera may get, in world units: `MIN_DISTANCE`
+    /// original units at the layout's scale.
+    pub min_distance: f32,
 }
 
 /// Yaw then pitch, no roll. Local -Z points at the focus, so a pitch of
@@ -111,9 +130,9 @@ pub fn begin_fly(orbit: &mut OrbitCamera, translation: Vec3, scale: Vec3, is_dir
         focus.y += scale.y * 0.25;
     }
 
-    let width = scale.x.max(0.05);
-    let depth = scale.z.max(0.05);
-    let height = scale.y.max(0.05);
+    let width = scale.x.max(f32::EPSILON);
+    let depth = scale.z.max(f32::EPSILON);
+    let height = scale.y.max(f32::EPSILON);
     let footprint = (width * depth).sqrt();
     let mut diameter = std::f32::consts::SQRT_2 * footprint.max(0.5 * width.max(depth));
     let k = if is_dir {
@@ -123,7 +142,9 @@ pub fn begin_fly(orbit: &mut OrbitCamera, translation: Vec3, scale: Vec3, is_dir
         2.2
     };
     let half = (fov * 0.5).max(0.2);
-    let end_dist = (k * diameter * (0.5 / half.tan())).clamp(1.8, 80.0);
+    // mapv_look_at has no floor; the wheel's floor keeps a sliver from putting
+    // the camera inside it.
+    let end_dist = (k * diameter * (0.5 / half.tan())).clamp(orbit.min_distance, 80.0_f32.max(orbit.min_distance));
 
     // Keep the heading you already have. The flight is the focus moving
     // from the folder you were on to the one that just opened.
@@ -213,15 +234,17 @@ fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
 
 pub fn orbit_camera(
     time: Res<Time>,
-    mut cameras: Query<(&mut Transform, &mut OrbitCamera)>,
+    state: Res<AppState>,
+    mut cameras: Query<(&mut Transform, &mut OrbitCamera, &mut Projection)>,
     buttons: Res<ButtonInput<MouseButton>>,
     mut scroll: EventReader<MouseWheel>,
     mut motion: EventReader<bevy::input::mouse::MouseMotion>,
     mut egui: EguiContexts,
 ) {
-    let Ok((mut transform, mut orbit)) = cameras.get_single_mut() else {
+    let Ok((mut transform, mut orbit, mut projection)) = cameras.get_single_mut() else {
         return;
     };
+    orbit.min_distance = MIN_DISTANCE * state.unit;
 
     let over_ui = crate::panel::pointer_over_ui(egui.ctx_mut());
 
@@ -257,6 +280,9 @@ pub fn orbit_camera(
     }
 
     apply_orbit(&mut transform, &orbit);
+    if let Projection::Perspective(p) = projection.as_mut() {
+        (p.near, p.far) = clip_planes(orbit.distance);
+    }
 }
 
 pub fn apply_frame(mut state: ResMut<AppState>, mut orbits: Query<&mut OrbitCamera>) {
@@ -281,7 +307,19 @@ pub fn first_camera(mode: layout::LayoutMode, frame: f32, focus: Vec3) -> (Trans
     let focus = if tree { focus } else { Vec3::ZERO };
     let pitch = if tree { -1.15 } else { -0.85 };
     let transform = Transform::from_xyz(focus.x, focus.y + dist * 0.9, focus.z + dist * 0.4).looking_at(focus, Vec3::Y);
-    (transform, OrbitCamera { yaw: 0.0, pitch, distance: dist, focus, fly: None, birdseye: false, saved: None })
+    (
+        transform,
+        OrbitCamera {
+            yaw: 0.0,
+            pitch,
+            distance: dist,
+            focus,
+            fly: None,
+            birdseye: false,
+            saved: None,
+            min_distance: 0.0,
+        },
+    )
 }
 
 /// Frames a new TreeV layout: look down on `focus` from a distance that
@@ -300,7 +338,10 @@ pub fn frame_treev(orbit: &mut OrbitCamera, focus: Vec3, frame: f32) {
 /// Middle-button drag: turn around the focus. `delta` is in pixels.
 pub fn revolve(orbit: &mut OrbitCamera, delta: Vec2) {
     orbit.yaw -= delta.x * 0.005;
-    orbit.pitch = (orbit.pitch - delta.y * 0.005).clamp(-1.2, 1.2);
+    // camera.c keeps the camera between 1 and 90 degrees above the horizon.
+    // Straight down is allowed here too. Going under the tree is kept: see
+    // the README's "Platform floor".
+    orbit.pitch = (orbit.pitch - delta.y * 0.005).clamp(-std::f32::consts::FRAC_PI_2, 1.2);
 }
 
 /// Right-button drag: slide the focus across the view. `right` and `up`
@@ -313,7 +354,7 @@ pub fn slide(orbit: &mut OrbitCamera, right: Vec3, up: Vec3, delta: Vec2) {
 /// Wheel: move toward the focus for positive `ticks`.
 pub fn zoom(orbit: &mut OrbitCamera, ticks: f32) {
     let zoom = ticks * orbit.distance * 0.12;
-    orbit.distance = (orbit.distance - zoom).clamp(1.5, 400.0);
+    orbit.distance = (orbit.distance - zoom).clamp(orbit.min_distance, MAX_DISTANCE.max(orbit.min_distance));
 }
 
 /// One wheel event in lines. A touchpad's pixels count 60 to a line.
@@ -346,7 +387,7 @@ pub fn fly_to_opened(
             let ratio =
                 if old_len > 0.5 && new_len > 0.5 { new_len / old_len } else { new_span / flight.from_span.max(0.05) };
             orbit.focus = from_pos;
-            orbit.distance = (orbit.distance * ratio).clamp(1.5, 400.0);
+            orbit.distance = (orbit.distance * ratio).clamp(orbit.min_distance, MAX_DISTANCE.max(orbit.min_distance));
         }
     }
     let is_dir = state.root.find(&path).is_some_and(node::Node::is_dir);
@@ -372,6 +413,7 @@ mod tests {
             fly: None,
             birdseye: false,
             saved: None,
+            min_distance: 0.0,
         }
     }
 
@@ -416,5 +458,48 @@ mod tests {
             step_fly(&mut cam, 0.05);
         }
         assert_eq!((cam.focus, cam.yaw, cam.pitch, cam.distance), before);
+    }
+
+    /// A 4 KB file is 64 original units on a side. In a 50 GB tree the view
+    /// scale makes that about 0.005 world units. A flight to it must end
+    /// close enough to see it, and the wheel must get closer still:
+    /// camera_dolly stops at 16 original units. The old fixed limits, 1.8
+    /// for a flight and 1.5 for the wheel, left it a dot.
+    #[test]
+    fn a_4_kb_file_in_a_50_gb_tree_can_be_reached() {
+        use crate::node::{Node, NodeType};
+        let mut root = Node::new("big".into(), "big".into(), NodeType::Directory);
+        root.subtree_size = 50_000_000_000;
+        let unit = layout::layout(&mut root, layout::LayoutMode::MapV).unit;
+        let side = 64.0 * unit;
+        let fov = 60.0_f32.to_radians();
+        let mut cam = orbit();
+        cam.min_distance = MIN_DISTANCE * unit;
+        begin_fly(&mut cam, Vec3::ZERO, Vec3::splat(side), false, fov);
+        while cam.fly.is_some() {
+            step_fly(&mut cam, 0.1);
+        }
+        let view = 2.0 * cam.distance * (0.5 * fov).tan();
+        assert!(side / view > 0.2, "the file fills {:.4} of the view", side / view);
+        for _ in 0..500 {
+            zoom(&mut cam, 1.0);
+        }
+        assert!((cam.distance - 16.0 * unit).abs() < 1e-9, "the wheel stops at camera_dolly's 16 units");
+        assert!(cam.distance < side, "closer than the file is wide");
+    }
+
+    #[test]
+    fn near_and_far_follow_the_distance_as_in_camera_c() {
+        assert_eq!(clip_planes(10.0), (5.0, 640.0));
+    }
+
+    #[test]
+    fn looking_straight_down_is_allowed() {
+        let mut cam = orbit();
+        cam.pitch = -std::f32::consts::FRAC_PI_2;
+        revolve(&mut cam, Vec2::ZERO);
+        assert_eq!(cam.pitch, -std::f32::consts::FRAC_PI_2, "bird's eye does not jump on the next drag");
+        revolve(&mut cam, Vec2::new(0.0, 500.0));
+        assert_eq!(cam.pitch, -std::f32::consts::FRAC_PI_2, "and goes no further");
     }
 }

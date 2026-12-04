@@ -105,6 +105,9 @@ pub struct LayoutResult {
     pub span: f32,
     /// Point the TreeV camera looks at, in the layout frame. MapV leaves this at the origin.
     pub focus: [f32; 3],
+    /// World units per original unit: the view scale. The camera's limits
+    /// are in original units, as in camera.c.
+    pub unit: f32,
 }
 
 pub fn layout(root: &mut Node, mode: LayoutMode) -> LayoutResult {

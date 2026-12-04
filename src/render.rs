@@ -187,6 +187,7 @@ pub fn spawn_geometry(
 
     state.frame = if matches!(state.mode, layout::LayoutMode::TreeV) { result.span } else { top.max(8.0) };
     state.focus = coords::world(result.focus[0], result.focus[1], result.focus[2]);
+    state.unit = result.unit;
 }
 
 /// Unit box (-0.5..0.5) with the top face inset. Scale it by the block size.

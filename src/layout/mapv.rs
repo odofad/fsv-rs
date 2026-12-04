@@ -222,7 +222,13 @@ fn pack_rects(dir: &Node) -> Vec<Placed> {
 pub(super) fn emit_mapv(root: &Node, view: &View, span: (u64, u64)) -> LayoutResult {
     let mut boxes = Vec::new();
     let Some(root_geom) = root.map else {
-        return LayoutResult { boxes, arcs: Vec::new(), span: view.target_width as f32, focus: [0.0, 0.0, 0.0] };
+        return LayoutResult {
+            boxes,
+            arcs: Vec::new(),
+            span: view.target_width as f32,
+            focus: [0.0, 0.0, 0.0],
+            unit: 1.0,
+        };
     };
 
     let root_w = (root_geom.c1x - root_geom.c0x).max(1.0);
@@ -240,7 +246,7 @@ pub(super) fn emit_mapv(root: &Node, view: &View, span: (u64, u64)) -> LayoutRes
     push_box(root, 0.0, BoxRole::Base, &scale, &mut boxes);
     emit_children(root, 0.0, &scale, &mut boxes);
 
-    LayoutResult { boxes, arcs: Vec::new(), span: view.target_width as f32, focus: [0.0, 0.0, 0.0] }
+    LayoutResult { boxes, arcs: Vec::new(), span: view.target_width as f32, focus: [0.0, 0.0, 0.0], unit: xy as f32 }
 }
 
 /// How MapV's original units become world units, and what every box needs.

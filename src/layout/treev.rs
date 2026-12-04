@@ -59,7 +59,7 @@ pub(super) fn treev_layout(root: &Node, span: (u64, u64)) -> LayoutResult {
     }
 
     let (focus, span) = treev_frame(&arcs, &boxes);
-    LayoutResult { boxes, arcs, span, focus }
+    LayoutResult { boxes, arcs, span, focus, unit: scale as f32 }
 }
 
 /// geometry.c treev_init / treev_arrange / treev_build_dir, in original units.

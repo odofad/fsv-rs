@@ -124,6 +124,8 @@ Matches the C:
 
 - Back (3.3, fixed): every move, a click in the view included, goes on the history, and Back never stays on the node already shown.
 
+- Camera limits (3.4, fixed): the wheel stops at camera.c's 16 original units, not a fixed world distance, so a small block in a big tree can be reached; flights size themselves from the target with no fixed floor; near is half the distance and far 128 times near; the camera can look straight down. Going under the tree stays possible (README "Platform floor").
+
 Differs from the C (port-strategy Phase 3):
 
 - **3.8** A child platform's arc width. `treev_arrange` shapes it at the radius the parent's estimated depth gives (`treev_reshape_platform`). `treev_build_dir` rewrites the parent's depth only afterwards, during the first draw. The port uses the final depth for both. Example: `small` `root/docs`, C 4.9059 degrees, port 4.8171. Every angle that follows from it moves too: sibling platforms, their leaves, the wire arcs. In `wide` the angles are off by up to 1.44 degrees, and each of the 30 narrower platforms needs one more row of leaves, 384 deeper.
@@ -139,7 +141,7 @@ Kept on purpose (README Exceptions), recorded by tests that show both values:
 
 Not compared yet (port-strategy 3.11):
 
-- Camera. The reference has both first views, with near and far. Since Phase 2 the port's are plain functions in `camera.rs` (`first_camera`, `frame_treev`), ready to compare. Near and far still follow the engine, as decided to change in 3.4.
+- Camera. The reference has both first views, with near and far. Since Phase 2 the port's are plain functions in `camera.rs` (`first_camera`, `frame_treev`), ready to compare. Near and far now follow the distance, as in camera.c (3.4).
 - Labels. The reference has every MapV and TreeV label box. `labels.rs` works out a label's box while it spawns it, so a function that returns the box comes first. Curved platform names and the fit to the label box are not in.
 - The metanode. The C draws a full circle at the core radius and a stem from it to the root. The port draws neither. This needs a decision: port it, or add it to the Exceptions.
 

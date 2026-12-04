@@ -83,6 +83,8 @@ struct AppState {
     root_error: String,
     /// Directories easing open or closed. TreeV only.
     deploys: Vec<deploy::DeployAnim>,
+    /// World units per original unit in the current layout.
+    unit: f32,
     /// Rebuild the meshes. Not Bevy's change flag: writing geometry
     /// onto the tree must not schedule another rebuild by itself.
     dirty: bool,
@@ -117,6 +119,7 @@ fn main() {
                     root_input,
                     root_error: String::new(),
                     deploys: Vec::new(),
+                    unit: 1.0,
                     dirty: true,
                 })
                 .add_systems(Startup, setup)
