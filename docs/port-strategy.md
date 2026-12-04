@@ -8,6 +8,7 @@ The order of work from here. It follows the README plan and the coding rulebook.
 - Step 2 is done (Phase 1). `tests/c-reference` runs upstream `geometry.c` and `camera.c` unchanged over five fixtures, and `src/reference.rs` checks the Rust against those numbers. The old copied and tautological tests are gone.
 - Step 3 has its answer in `MAP.md`: MapV matches the C everywhere; TreeV has the four differences Phase 3 items 5 and 8 to 10 fix; the camera and labels are compared in 3.11.
 - Phase 2 is done. The code is split by subject, and navigation, picking and the camera are plain functions with tests.
+- Phase 3 is done. Every MapV and TreeV layout number in the five fixtures matches the C, and the bugs from the review are fixed. What is still different, the first view and the names, is measured and waits for Phase 5.
 - Known bugs from the review: leaves rotated the wrong way, both views mirrored, picking by axis-aligned boxes, Back skipping view clicks, camera limits fixed in world units, a full scene rebuild on every animation frame, blank non-ASCII names, a deploy animation on file clicks, an empty root name for `.`.
 
 ## How every change is made
@@ -54,6 +55,13 @@ Done. Refactoring only. The picture does not change. Each step was checked by bu
 
 ## Phase 3. Fixes
 
+Done. Each item has its own commit with its tests; `MAP.md` lists what each fixed. Changes from the plan below:
+
+- 3.4 kept the camera's ability to go under the tree, which the README's "Platform floor" expects; only straight down was added.
+- 3.7 scans the root by its real path (`canonicalize`), as scanfs.c does, not just an absolute one, so `..` gets a name too.
+- 3.8 also found a bug in the C harness: wire angles were unwrapped from the first vertex, which breaks past 180 degrees. Fixed, with `expected.txt` regenerated in its own commit.
+- 3.11 first extended the harness to record the view fsv comes to rest on after `camera_look_at( root )`, which is what a user sees, rather than `camera_init`'s starting pose. The first view and the names are now measured against the C; matching them is 5.1 and 5.3.
+
 Each item: failing test, then fix, then `MAP.md`. Items 1 to 4 and 7 are the bugs from the review. Items 5 and 6 carry out the decisions below. Items 8 to 11 are what Phase 1 found against the C; their tests are already written and ignored with the item number.
 
 1. **Coordinates.** Change the coordinate function to a rotation, not a mirror: C `(x, y, z)` to Bevy `(x, z, -y)`. Theta then turns counterclockwise seen from above, as in the C, and a leaf at theta is `Quat::from_rotation_y(theta)` with +X along the radius. This fixes the mirrored views and the leaf rotation together. Tests: a leaf's +X is radial at 0, 45, 67.5, 90 and 120 degrees; MapV's first block lands right and rear; arc meshes and leaves agree on where theta is.
@@ -96,3 +104,7 @@ Agreed on 2026-12-04.
 - **Near and far clip follow the C.** Near is half the camera distance, far is 128 times near (Phase 3.4). The camera can then get close to the smallest block. Close up, the part of a tall block nearer than half the distance is cut away, as in fsv.
 - **The leaf height floor goes; the tall-file cap stays.** Files today are far larger than in 1999, so above one leaf edge (64 KB) height grows slowly and stops at 2.4 edges. Below that, the port follows the C, so small files keep their differences (Phase 3.5).
 - **The scan stays on one file system by default.** This is an exception: upstream crosses mount points. `/proc/kcore`, `/sys`, `/run` and Ubuntu's snap images would swamp the sizes the picture is built on. `--cross-mounts` gives the upstream behaviour (Phase 3.6).
+
+Still open:
+
+- **The metanode.** The C draws a full circle at the core radius and a stem from it to the root. The port draws neither. Port them, or record an exception.

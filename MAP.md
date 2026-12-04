@@ -112,34 +112,21 @@ Checked by `src/reference.rs` against numbers from upstream itself (`tests/c-ref
 
 Matches the C:
 
-- MapV, every node, all five fixtures: corners and heights, the row walk, the 256-byte floor, directory own sizes, the root sized from the real byte count.
-- TreeV root platform: inner radius, angle, depth, arc width, including the core radius growing from 8192 to 10240 in `wide`. Child platform depth wherever the arc width still gives the same rows.
-- TreeV platforms, leaf positions and +x direction in all five fixtures.
-- TreeV leaf edges: 256 for a block, 224 for the flat tile an open directory leaves on its parent.
-- TreeV wires where nothing is opening: the stem in, the stem out, the arc across the open children with its square corners. The C stems are rectangles and the port's are thin arcs; they agree to within a unit at the corners.
+- MapV, every node, all five fixtures: corners and heights, the row walk, the 256-byte floor, directory own sizes, the root sized from the real byte count. On screen it starts at the right/rear corner.
+- TreeV, all five fixtures: every platform (inner radius, angle, depth, arc width), with the core radius growing from 8192 to 10240 in `wide`; every leaf position, +x direction, edge and height, through the Tall files cap; every wire, including none into a directory still opening. The C stems are rectangles and the port's are thin arcs; they agree to within a unit at the corners.
 
-- Orientation (3.1, fixed): layout coordinates become Bevy's through a rotation in `coords.rs`, so MapV starts at the right/rear corner on screen, TreeV leaves have their +x along the radius, and leaf and platform names run clockwise with the tops of the letters out, as tmaptext.c draws them.
+Fixed in port-strategy Phase 3, each with its tests:
 
-- Picking (3.2, fixed; fsv uses OpenGL selection): a leaf is tested as its own turned box, a platform as its arc. A click in the empty corner of a platform's bounding box no longer picks it.
-
-- Back (3.3, fixed): every move, a click in the view included, goes on the history, and Back never stays on the node already shown.
-
-- Camera limits (3.4, fixed): the wheel stops at camera.c's 16 original units, not a fixed world distance, so a small block in a big tree can be reached; flights size themselves from the target with no fixed floor; near is half the distance and far 128 times near; the camera can look straight down. Going under the tree stays possible (README "Platform floor").
-
-- Small leaves (3.5, fixed): below one leaf edge a leaf is `sqrt(bytes)` tall, as in the C. The 51.2 floor is gone; the Tall files cap above one edge stays.
-
-- Mounts (3.6, README exception "One file system"): the scan stays on the root's file system and shows a mount point as an empty directory. `--cross-mounts` gives scanfs.c's behaviour.
-
-- Small ones (3.7, fixed): a click on a file starts no open animation, and the root is scanned by its real path, as scanfs.c does, so `.` and `..` have names.
-
-- Child platforms (3.8, fixed): each platform is shaped at the radius treev_arrange estimates from its parents' estimated depths, and drawn at the radius their real depths give, as in the C. Every platform, leaf position and +x direction, and every wire where nothing is opening, now matches in all five fixtures.
-
-- Directory leaf height (3.9, fixed): `sqrt(max(64, own) + subtree)`, as treev_init_recursive. Every leaf height in the five fixtures matches through the Tall files cap.
-
-- Opening directories (3.10, fixed): no wires into a directory until it is fully open, the parent's arc spans only fully open children, and the flat tile stays under the shrinking block, which carries the folder outline, as treev_draw_recursive draws it.
-
-Differs from the C (port-strategy Phase 3):
-
+- 3.1 Orientation: layout coordinates become Bevy's through a rotation in `coords.rs`, not a mirror. TreeV leaves have their +x along the radius; leaf and platform names run clockwise with the tops of the letters out, as tmaptext.c draws them.
+- 3.2 Picking (fsv uses OpenGL selection): a leaf is tested as its own turned box, a platform as its arc.
+- 3.3 Back: every move, a click in the view included, goes on the history, and Back never stays on the node already shown.
+- 3.4 Camera limits: the wheel stops at camera.c's 16 original units, so a small block in a big tree can be reached; flights size themselves from the target; near is half the distance and far 128 times near; the camera can look straight down. Going under the tree stays possible (README "Platform floor").
+- 3.5 Small leaves: below one leaf edge a leaf is `sqrt(bytes)` tall, as in the C.
+- 3.6 Mounts (README exception "One file system"): the scan stays on the root's file system; `--cross-mounts` gives scanfs.c's behaviour.
+- 3.7 A click on a file starts no open animation; the root is scanned by its real path, so `.` and `..` have names.
+- 3.8 Child platforms are shaped at the radius treev_arrange estimates and drawn at the radius their real depths give.
+- 3.9 A directory's leaf is `sqrt(max(64, own) + subtree)` tall.
+- 3.10 An opening directory has no wires, is left out of its parent's arc, and keeps its flat tile under the shrinking block.
 
 Kept on purpose (README Exceptions), recorded by tests that show both values:
 
