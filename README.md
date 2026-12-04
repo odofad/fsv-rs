@@ -4,6 +4,8 @@ Rust port of [fsv](https://fsv.sourceforge.net/) ([mcuelenaere/fsv](https://gith
 
 The original is LGPL-2.1. This port follows that.
 
+Code rules are in [docs/coding-rulebook.md](docs/coding-rulebook.md).
+
 ## Install on Ubuntu
 
 For Ubuntu 22.04, 24.04, 26.04, and 26.10, from [ppa:odofad/experimental](https://launchpad.net/~odofad/+archive/ubuntu/experimental):
