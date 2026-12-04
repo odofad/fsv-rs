@@ -1,0 +1,94 @@
+# Port and Fix Strategy
+
+The order of work from here. It follows the README plan and the coding rulebook. No code changes until this is agreed.
+
+## Where things stand
+
+- Step 1 of the plan is done. `MAP.md` indexes the picture code. One line in it is wrong: a TreeV leaf is rotated by its full angle in the C, not "a small fraction" of it.
+- Step 2 is not done. `golden_map` is a copy of `pack_rects`, so the MapV test compares the Rust with itself. `golden_treev_heights_and_wires` restates constants. No number in the tests came from the C.
+- Step 3 is reported done in `MAP.md`, but it was checked against that copy. Treat it as open.
+- Known bugs from the review: leaves rotated the wrong way, both views mirrored, picking by axis-aligned boxes, Back skipping view clicks, camera limits fixed in world units, a full scene rebuild on every animation frame, blank non-ASCII names, a deploy animation on file clicks, an empty root name for `.`.
+
+## How every change is made
+
+- One numbered item is one PR. A PR does one kind of thing: formatting, refactoring, a test, or a fix (rulebook §9).
+- A fix starts with a test that fails without it. A test for a known mismatch can land first as `#[ignore = "port-strategy 3.1"]`. The fix removes the `ignore`.
+- `MAP.md`'s "What the Rust already has" changes in the same commit as the code it describes.
+- A new difference from the C goes under the README's Exceptions, with a test that records both values.
+
+## Phase 0. Ground rules in place
+
+No behaviour changes.
+
+1. **Formatting.** Add `rustfmt.toml` and `clippy.toml` (rulebook §1). Run `cargo fmt`. Nothing else in the commit.
+2. **Lints and lock file.** Commit `Cargo.lock`. Add `[lints.clippy]` and `rust-version`. Fix the Clippy warnings that need no design (`map_or`, the no-op `as_ref`, the same-type cast). Mark the long functions and the many-argument functions with `#[expect]` and a pointer to the phase that splits them.
+3. **Docs that disagree with the code or the C.** The README's Ubuntu versions (22.04 is in the PPA list, "24.04 and up" in the intro). Packaging is "out of scope" while a PPA ships. The leaf-yaw line in `MAP.md`. The `--ignored` note in `golden.rs`. Build dependencies in the README.
+
+## Phase 1. A real reference
+
+Tests only. This is the plan's step 2, done against the C.
+
+1. **C harness.** `tests/c-reference/`, pinned to mcuelenaere/fsv `4ef9040`. It copies the arithmetic of the named functions verbatim from `geometry.c` and `camera.c`. GL calls become no-op macros. `GNode` comes from glib, as upstream. A `Makefile` builds it with `cc` and `pkg-config glib-2.0`. It is not part of `cargo test`.
+   - MapV: `mapv_init`, `mapv_init_recursive`, `mapv_apply_label` box.
+   - TreeV: `treev_init_recursive`, `treev_reshape_platform`, `treev_arrange`, `treev_arrange_recursive`, the row loop of `treev_build_dir`, the wire extents from `treev_gldraw_inbranch` and `treev_gldraw_outbranch`.
+   - Camera: `field_distance`, the first MapV and TreeV views, near and far clip.
+2. **Fixtures.** The existing one (three directories, five files). The 32-child `home` from `treev_root_is_a_platform_not_a_ring`. One deep chain, five levels, every level open, to exercise `treev_arrange` growing the core. One directory opening halfway, `deployment = 0.5`.
+3. **Locked numbers.** The harness prints one line per node and field. The output is committed as `tests/c-reference/expected.txt`, with the upstream commit and the date in its header. Regenerating it is a deliberate act with its own commit.
+4. **Rust tests against it.** Replace `golden_map` and `golden_treev_heights_and_wires`. The layout tests read `expected.txt` and compare field by field, in original units, before the view scale. Each exception compares to the C value through the exception's own function, so the raw and the changed value are both visible.
+5. **Count the gap.** Whatever fails is ignored with a reason, and listed in `MAP.md` under step 3. That list is Phase 3's work, in `MAP.md` order.
+
+## Phase 2. Make the code testable
+
+Refactoring only. The picture does not change. A before-and-after dump of the layout result over the fixtures must match exactly.
+
+1. **One coordinate function.** `coords.rs` holds the only change from layout coordinates to Bevy coordinates, and the only place a rotation sign is chosen. At first it reproduces today's mapping, mirror and all. Every Bevy position built from layout values goes through it: the `Vec3::new(x, z, y)` in `spawn_geometry`, the polar maths in `arc_mesh`, `arc_focus`, the curved labels and the arc cursor, and the camera focus that `treev_frame` returns. Layout code stays in the C frame and never builds a Bevy vector.
+2. **Navigation as a value.** Selection, history, Back and the fly-from and fly-to bookkeeping move out of `AppState` into a `Nav` struct with methods. Every selection change, from the view, the tree, the list or the menu, calls one method. Systems only call it.
+3. **Camera as functions.** `begin_fly`, `fly_between`, `toggle_birdseye`, `step_fly` and the framing in `apply_frame` become plain functions on a camera pose, in `camera.rs`.
+4. **Picking as functions.** The ray tests move to `pick.rs`. One function, used by both click and hover.
+5. **Tree access.** One way to find a node by path. `deployment_of`, `set_deployment`, `set_expanded`, `is_expanded_dir`, `is_dir_path` and `find_node` use it. `NodeType::name()` replaces the three `match` blocks.
+6. **Leaf arguments.** `tv_leaf`'s 12 arguments become a struct and a `LeafShape` enum. `tv_emit` is split along the C's own functions: platform, rows, in-branch, out-branch.
+7. **Split `main.rs`.** Into `render.rs`, `labels.rs`, `color.rs` and `panel.rs`, one module per commit.
+
+After this phase, `main.rs` sets up the app and nothing else.
+
+## Phase 3. Fixes
+
+Each item: failing test, then fix, then `MAP.md`. Items 1 to 4 and 7 are the bugs from the review. Items 5 and 6 carry out the decisions below. Item 8 is the C comparison from Phase 1.
+
+1. **Coordinates.** Change the coordinate function to a rotation, not a mirror: C `(x, y, z)` to Bevy `(x, z, -y)`. Theta then turns counterclockwise seen from above, as in the C, and a leaf at theta is `Quat::from_rotation_y(theta)` with +X along the radius. This fixes the mirrored views and the leaf rotation together. Tests: a leaf's +X is radial at 0, 45, 67.5, 90 and 120 degrees; MapV's first block lands right and rear; arc meshes and leaves agree on where theta is.
+2. **Picking.** A ray is moved into the leaf's own frame before the box test. A platform is tested as an annular sector: radius, angle, height. Tests with fixed rays, including a click on the empty corner of a platform's bounding box.
+3. **Back.** View clicks go through `Nav`. Back cannot leave `backtracking` set. Tests replay the sequence that sticks today: list click, view click on the root, Back.
+4. **Camera scale.** Zoom limits and fly-to distance come from the size of the target, as `field_distance` does. Near clip is half the distance and far is 128 times near, as `camera.c` does. This removes a divergence from the C, so `MAP.md` drops the "near and far follow the engine" line. The pitch clamp allows straight down, so leaving bird's-eye does not jump. Tests on the framing functions with a 4 KB file in a 50 GB tree.
+5. **Leaf height floor.** Small leaves follow the C again: `sqrt(max(64, size))`, so 8 units for the smallest. The tall-file cap above one leaf edge stays as it is. Tests: a 64-byte, a 1 KB and a 2.5 KB file give three different heights; a 1 GB file still stops at 2.4 edges. The README's "Tall files" exception gains one sentence: below one leaf edge the port follows the C.
+6. **One file system.** The scan stays on the file system it starts on, like `du -x`. A mount point inside the tree shows as an empty directory. `--cross-mounts` scans across them, as upstream `scanfs.c` does. Test with a fixture that has a second device. The README's Exceptions gain an entry.
+7. **Small ones.** No deploy animation on a file. The root path is made absolute at startup so `.` has a name. Each with a test.
+8. **The C comparison.** The Phase 1 failures, one function per PR, in `MAP.md` order: MapV pack, MapV label, TreeV init, reshape and arrange, build_dir, wires, TreeV label, camera framing.
+
+## Phase 4. Performance
+
+Needs Phase 2's `render.rs`. Before starting, measure: frame time and rebuild time on a generated tree of 20,000 nodes with one directory opening. The same measurement closes the phase.
+
+1. **Shared assets.** One unit cube. One slanted mesh per slant pair. One material per color, and the age rainbow quantised to the C's 1024 steps.
+2. **Glyph atlas.** One texture for all names. `font8x8` has Latin, Greek and Hiragana sets beside the basic one, so accented names draw. A missing glyph draws a box, not a gap.
+3. **Animation without rebuild.** Entities are keyed by path. The open/close ease updates their transforms. A rebuild is for a new tree, a new mode or a new color scheme.
+4. **Background scan.** "Change root" scans on a task, shows a count while it runs, and swaps the tree in when done. The old view stays usable until then.
+
+## Phase 5. The rest of the port
+
+The plan's step 4, in its order, each against the harness where the C has numbers:
+
+1. Camera framing and the first views (`camera.c`).
+2. Color modes. Type is default. Age keeps the recorded exception.
+3. Names on the faces (`tmaptext.c`): straight, rotated, curved, fitted to the label box.
+4. Open and close motion (`colexp.c`, `animation.c`): leaf shrinks, platform grows from the leaf, and `treev_arrange` runs at each step.
+5. DiscV, only what the C draws.
+
+Packaging changes and the extended features wait until this phase is done.
+
+## Decisions
+
+Agreed on 2026-12-04.
+
+- **Near and far clip follow the C.** Near is half the camera distance, far is 128 times near (Phase 3.4). The camera can then get close to the smallest block. Close up, the part of a tall block nearer than half the distance is cut away, as in fsv.
+- **The leaf height floor goes; the tall-file cap stays.** Files today are far larger than in 1999, so above one leaf edge (64 KB) height grows slowly and stops at 2.4 edges. Below that, the port follows the C, so small files keep their differences (Phase 3.5).
+- **The scan stays on one file system by default.** This is an exception: upstream crosses mount points. `/proc/kcore`, `/sys`, `/run` and Ubuntu's snap images would swamp the sizes the picture is built on. `--cross-mounts` gives the upstream behaviour (Phase 3.6).
