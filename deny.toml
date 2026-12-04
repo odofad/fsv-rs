@@ -1,0 +1,32 @@
+# Licence check. Run `cargo deny check licenses` before a dependency change.
+# fsv-rs is LGPL-3.0-or-later, so every crate it links must be compatible
+# with LGPL 3. See docs/coding-rulebook.md §10.
+
+[graph]
+all-features = false
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "LGPL-3.0-or-later",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+# egui's default fonts are font files, not code. The OFL and the Ubuntu
+# Font Licence allow shipping them with the program. Only this crate may
+# use those licences.
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["OFL-1.1", "LicenseRef-UFL-1.0"]
