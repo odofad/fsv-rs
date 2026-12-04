@@ -347,13 +347,31 @@ fn emit_mapv(root: &Node, view: &View, span: (u64, u64)) -> LayoutResult {
         }
     }
 
-    push_box(root, 0.0, true, xy, z_scale, 0.0, span, &mut boxes);
-    emit_children(root, 0.0, xy, z_scale, view.gap, span, &mut boxes);
+    // The base ignores the gap, so one scale serves the root and its children.
+    let scale = MapvScale { xy, z_scale, gap: view.gap, span };
+    push_box(root, 0.0, BoxRole::Base, &scale, &mut boxes);
+    emit_children(root, 0.0, &scale, &mut boxes);
 
     LayoutResult { boxes, arcs: Vec::new(), span: view.target_width as f32, focus: [0.0, 0.0, 0.0] }
 }
 
-fn emit_children(dir: &Node, z0: f64, xy: f64, z_scale: f64, gap: f64, span: (u64, u64), out: &mut Vec<BoxGeom>) {
+/// How MapV's original units become world units, and what every box needs.
+#[derive(Clone, Copy)]
+struct MapvScale {
+    xy: f64,
+    z_scale: f64,
+    gap: f64,
+    span: (u64, u64),
+}
+
+/// The root's base, or a node on it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BoxRole {
+    Base,
+    Child,
+}
+
+fn emit_children(dir: &Node, z0: f64, scale: &MapvScale, out: &mut Vec<BoxGeom>) {
     let Some(geom) = dir.map else {
         return;
     };
@@ -362,24 +380,16 @@ fn emit_children(dir: &Node, z0: f64, xy: f64, z_scale: f64, gap: f64, span: (u6
     }
     let child_z = z0 + geom.height;
     for child in &dir.children {
-        push_box(child, child_z, false, xy, z_scale, gap, span, out);
+        push_box(child, child_z, BoxRole::Child, scale, out);
         if child.is_dir() {
-            emit_children(child, child_z, xy, z_scale, gap, span, out);
+            emit_children(child, child_z, scale, out);
         }
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "port-strategy 2.6 turns these into a struct")]
-fn push_box(
-    node: &Node,
-    z0: f64,
-    is_base: bool,
-    xy: f64,
-    z_scale: f64,
-    gap: f64,
-    span: (u64, u64),
-    out: &mut Vec<BoxGeom>,
-) {
+fn push_box(node: &Node, z0: f64, role: BoxRole, scale: &MapvScale, out: &mut Vec<BoxGeom>) {
+    let is_base = role == BoxRole::Base;
+    let MapvScale { xy, z_scale, gap, span } = *scale;
     let Some(geom) = node.map else {
         return;
     };
@@ -525,15 +535,14 @@ pub(crate) fn treev_place(root: &Node, span: (u64, u64)) -> TreevPlacement {
         }
     }
 
-    let mut boxes = Vec::new();
-    let mut arcs = Vec::new();
-    let mut max_r = core + SPACING_D;
+    let mut out = TreevOut { boxes: Vec::new(), arcs: Vec::new(), max_r: core + SPACING_D, span };
     if root.expanded {
-        tv_emit(root, core + SPACING_D, 90.0, 0.0, true, &mut boxes, &mut arcs, &mut max_r, span, None);
+        tv_emit(root, core + SPACING_D, 90.0, 0.0, None, &mut out);
     } else {
-        tv_leaf(root, core, 0.5 * SPACING_D, 90.0, 0.0, true, false, 1.0, &mut boxes, &mut max_r, span, None);
+        let spot = LeafSpot { r0: core, distance: 0.5 * SPACING_D, theta_deg: 90.0, z0: 0.0 };
+        tv_leaf(root, &spot, LeafShape::Full, None, &mut out);
     }
-    TreevPlacement { boxes, arcs, max_r }
+    TreevPlacement { boxes: out.boxes, arcs: out.arcs, max_r: out.max_r }
 }
 
 /// First TreeV view looks at the root platform, not the empty core.
@@ -562,32 +571,24 @@ fn tv_half_deg(width: f64, radius: f64) -> f64 {
     (180.0 * width / std::f64::consts::PI) / radius.max(1.0) * 0.5
 }
 
-#[expect(clippy::too_many_arguments, reason = "port-strategy 2.6 turns these into a struct")]
-fn raw_arc(
-    r0: f64,
-    r1: f64,
-    theta0: f64,
-    theta1: f64,
-    y: f64,
-    height: f64,
-    node: &Node,
-    branch: bool,
-    label: bool,
-) -> ArcGeom {
-    ArcGeom {
-        r0: r0 as f32,
-        r1: r1 as f32,
-        theta0: theta0.to_radians() as f32,
-        theta1: theta1.to_radians() as f32,
-        y: y as f32,
+/// Adds an annular sector for `p`'s directory: `r` inner and outer radius,
+/// `deg` start and end angle in degrees, standing on `p`'s floor.
+fn push_arc(out: &mut TreevOut, p: &Platform, kind: ArcKind, r: (f64, f64), deg: (f64, f64), height: f64) {
+    let (grow, anchor) = p.grow.unwrap_or((1.0, [0.0, 0.0, 0.0]));
+    out.arcs.push(ArcGeom {
+        r0: r.0 as f32,
+        r1: r.1 as f32,
+        theta0: deg.0.to_radians() as f32,
+        theta1: deg.1.to_radians() as f32,
+        y: p.z0 as f32,
         height: height as f32,
-        path: node.path.clone(),
-        name: node.name.clone(),
-        branch,
-        label,
-        grow: 1.0,
-        anchor: [0.0, 0.0, 0.0],
-    }
+        path: p.node.path.clone(),
+        name: p.node.name.clone(),
+        branch: matches!(kind, ArcKind::Branch),
+        label: matches!(kind, ArcKind::Platform),
+        grow,
+        anchor,
+    });
 }
 
 /// Arc width of this platform, its depth, and the arc taken by expanded children.
@@ -683,52 +684,103 @@ fn tv_depth(a: f64, r: f64, w: f64) -> f64 {
     (-w - 2.0 * r) / 3.0 + ((8.0 * r2 - 4.0 * w * r + 2.0 * w2) / 3.0 + 4.0 * a + 2.0 * w) * kc / kd + kc * kd / 6.0
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    reason = "port-strategy 2.6 splits it along the C functions"
-)]
-fn tv_emit(
-    node: &Node,
+/// Where a TreeV layout collects its pieces.
+struct TreevOut {
+    boxes: Vec<BoxGeom>,
+    arcs: Vec<ArcGeom>,
+    max_r: f64,
+    span: (u64, u64),
+}
+
+/// A directory opening or closing: its pieces scale by the factor about
+/// the anchor, a point in the layout frame.
+type Grow = Option<(f32, [f32; 3])>;
+
+/// The open directory being laid out, as `treev_draw_recursive` holds it.
+struct Platform<'a> {
+    node: &'a Node,
     r0: f64,
     abs_deg: f64,
     z0: f64,
-    incoming: bool,
-    boxes: &mut Vec<BoxGeom>,
-    arcs: &mut Vec<ArcGeom>,
-    max_r: &mut f64,
-    span: (u64, u64),
-    grow: Option<(f32, [f32; 3])>,
-) {
-    const BRANCH: f64 = 256.0;
-    const PLATFORM_H: f64 = 320.0;
-    const PI: f64 = std::f64::consts::PI;
+    depth: f64,
+    arc: f64,
+    grow: Grow,
+}
 
+#[derive(Clone, Copy)]
+enum ArcKind {
+    /// A directory platform, with its name.
+    Platform,
+    /// A piece of wire.
+    Branch,
+}
+
+/// How a leaf is drawn.
+#[derive(Clone, Copy)]
+enum LeafShape {
+    /// A block as tall as its size: a file or a closed directory.
+    Full,
+    /// The flat tile with an X that an open directory leaves on its parent.
+    Opened,
+    /// A directory part way open: a block whose height is scaled by this factor.
+    Shrinking(f64),
+}
+
+/// Where a leaf sits: `distance` out from the platform's inner radius
+/// `r0`, at `theta_deg`, on a floor at height `z0`.
+struct LeafSpot {
+    r0: f64,
+    distance: f64,
+    theta_deg: f64,
+    z0: f64,
+}
+
+const BRANCH: f64 = 256.0;
+const PLATFORM_H: f64 = 320.0;
+const BRANCH_H: f64 = 48.0;
+
+/// treev_draw_recursive for one open directory: platform, wire in, leaves,
+/// open subdirectories, wire out.
+fn tv_emit(node: &Node, r0: f64, abs_deg: f64, z0: f64, grow: Grow, out: &mut TreevOut) {
     let (depth, arc) = tv_fit(node.children.len().max(1), r0);
-    let half = 0.5 * arc;
-    arcs.push(raw_arc(r0, r0 + depth, abs_deg - half, abs_deg + half, z0, PLATFORM_H, node, false, true));
-    stamp_arc(arcs, grow);
-    *max_r = max_r.max(r0 + depth);
-
-    // Incoming stem. treev_gldraw_inbranch, including the root.
-    // The full circle is the metanode loop, which this tree does not have.
-    if incoming {
-        let stem_r = r0 - 0.5 * SPACING_D;
-        let stem_half = tv_half_deg(BRANCH, (stem_r + r0) * 0.5);
-        arcs.push(raw_arc(stem_r, r0, abs_deg - stem_half, abs_deg + stem_half, z0, 48.0, node, true, false));
-        stamp_arc(arcs, grow);
+    let p = Platform { node, r0, abs_deg, z0, depth, arc, grow };
+    tv_platform(&p, out);
+    tv_inbranch(&p, out);
+    let leaf_at = tv_build_dir(&p, out);
+    if let Some((first, last)) = tv_subdirs(&p, &leaf_at, out) {
+        tv_outbranch(&p, first, last, out);
     }
+}
 
+/// treev_gldraw_platform.
+fn tv_platform(p: &Platform, out: &mut TreevOut) {
+    let half = 0.5 * p.arc;
+    push_arc(out, p, ArcKind::Platform, (p.r0, p.r0 + p.depth), (p.abs_deg - half, p.abs_deg + half), PLATFORM_H);
+    out.max_r = out.max_r.max(p.r0 + p.depth);
+}
+
+/// treev_gldraw_inbranch: the stem into the platform, the root's included.
+/// The full circle is the metanode loop, which this tree does not have.
+fn tv_inbranch(p: &Platform, out: &mut TreevOut) {
+    let stem_r = p.r0 - 0.5 * SPACING_D;
+    let stem_half = tv_half_deg(BRANCH, (stem_r + p.r0) * 0.5);
+    push_arc(out, p, ArcKind::Branch, (stem_r, p.r0), (p.abs_deg - stem_half, p.abs_deg + stem_half), BRANCH_H);
+}
+
+/// treev_build_dir: rows of leaves from the inner edge out, smallest first.
+/// Returns where each child's leaf is, for the platforms that grow from it.
+fn tv_build_dir(p: &Platform, out: &mut TreevOut) -> Vec<(std::path::PathBuf, [f32; 3])> {
+    const PI: f64 = std::f64::consts::PI;
     // Every child takes a slot, including an open directory. An open
     // directory is not a block: it is the next platform. A closed
     // directory is a block. Files are blocks.
-    let kids: Vec<&Node> = node.children.iter().collect();
+    let kids: Vec<&Node> = p.node.children.iter().collect();
     let mut leaf_at: Vec<(std::path::PathBuf, [f32; 3])> = Vec::new();
     let mut remaining = kids.len();
-    let mut pos_r = r0 + LEAF;
+    let mut pos_r = p.r0 + LEAF;
     let mut idx = kids.len();
     while idx > 0 {
-        let arc_len = (PI / 180.0) * pos_r * arc - SPACING_W;
+        let arc_len = (PI / 180.0) * pos_r * p.arc - SPACING_W;
         let mut row_n = ((arc_len - EDGE05) / PITCH).floor() as isize;
         if row_n < 1 {
             row_n = 1;
@@ -742,41 +794,19 @@ fn tv_emit(
             let child = kids[idx];
             let open_dir = child.is_dir() && child.expanded;
             let partial = open_dir && (child.deployment as f64) < 0.98;
+            let spot =
+                LeafSpot { r0: p.r0, distance: pos_r - p.r0, theta_deg: p.abs_deg + theta, z0: p.z0 + PLATFORM_H };
             if partial {
-                tv_leaf(
-                    child,
-                    r0,
-                    pos_r - r0,
-                    abs_deg + theta,
-                    z0 + PLATFORM_H,
-                    true,
-                    false,
-                    (1.0 - child.deployment as f64).clamp(0.05, 1.0),
-                    boxes,
-                    max_r,
-                    span,
-                    None,
-                );
+                let factor = (1.0 - child.deployment as f64).clamp(0.05, 1.0);
+                tv_leaf(child, &spot, LeafShape::Shrinking(factor), None, out);
             } else {
-                tv_leaf(
-                    child,
-                    r0,
-                    pos_r - r0,
-                    abs_deg + theta,
-                    z0 + PLATFORM_H,
-                    !open_dir,
-                    open_dir,
-                    1.0,
-                    boxes,
-                    max_r,
-                    span,
-                    grow,
-                );
+                let shape = if open_dir { LeafShape::Opened } else { LeafShape::Full };
+                tv_leaf(child, &spot, shape, p.grow, out);
             }
-            let t = (abs_deg + theta).to_radians();
+            let t = (p.abs_deg + theta).to_radians();
             leaf_at.push((
                 child.path.clone(),
-                [(pos_r * t.cos()) as f32, (pos_r * t.sin()) as f32, (z0 + PLATFORM_H) as f32],
+                [(pos_r * t.cos()) as f32, (pos_r * t.sin()) as f32, (p.z0 + PLATFORM_H) as f32],
             ));
             theta -= inter;
         }
@@ -786,12 +816,18 @@ fn tv_emit(
             break;
         }
     }
+    leaf_at
+}
 
-    let child_r = r0 + depth + SPACING_D;
+/// The open subdirectories, spread around the platform's centerline as
+/// treev_arrange_recursive does. Returns the angles of the first and last,
+/// relative to this platform, if there are any.
+fn tv_subdirs(p: &Platform, leaf_at: &[(std::path::PathBuf, [f32; 3])], out: &mut TreevOut) -> Option<(f64, f64)> {
+    let child_r = p.r0 + p.depth + SPACING_D;
     let mut first: Option<f64> = None;
     let mut last: Option<f64> = None;
     let mut cursor = -0.5
-        * node
+        * p.node
             .children
             .iter()
             .filter(|c| c.is_dir() && c.expanded)
@@ -800,7 +836,7 @@ fn tv_emit(
                 ca.max(cs) * c.deployment as f64
             })
             .sum::<f64>();
-    for child in &node.children {
+    for child in &p.node.children {
         if !(child.is_dir() && child.expanded) {
             continue;
         }
@@ -813,35 +849,34 @@ fn tv_emit(
         let child_grow = if (child.deployment as f64) < 0.98 {
             leaf_at.iter().find(|(path, _)| path == &child.path).map(|(_, anchor)| (child.deployment, *anchor))
         } else {
-            grow
+            p.grow
         };
-        tv_emit(child, child_r, abs_deg + rel, z0, true, boxes, arcs, max_r, span, child_grow);
+        tv_emit(child, child_r, p.abs_deg + rel, p.z0, child_grow, out);
     }
-    if let (Some(a), Some(b)) = (first, last) {
-        let r1 = r0 + depth;
-        let mid_r = r1 + 0.5 * SPACING_D;
-        let half_w = tv_half_deg(BRANCH, mid_r);
-        arcs.push(raw_arc(r1, mid_r, abs_deg - half_w, abs_deg + half_w, z0, 48.0, node, true, false));
-        stamp_arc(arcs, grow);
-        let pad = tv_half_deg(BRANCH, mid_r - 0.5 * BRANCH);
-        // theta0 = min(0, first), theta1 = max(0, last). The arc always
-        // includes the parent center line.
-        let theta0 = a.min(b).min(0.0);
-        let theta1 = a.max(b).max(0.0);
-        if theta1 - theta0 > 1e-3 {
-            arcs.push(raw_arc(
-                mid_r - 0.5 * BRANCH,
-                mid_r + 0.5 * BRANCH,
-                abs_deg + theta0 - pad,
-                abs_deg + theta1 + pad,
-                z0,
-                48.0,
-                node,
-                true,
-                false,
-            ));
-            stamp_arc(arcs, grow);
-        }
+    Some((first?, last?))
+}
+
+/// treev_gldraw_outbranch: the stem out of the platform, and the arc
+/// across its open subdirectories, `first` to `last`.
+fn tv_outbranch(p: &Platform, first: f64, last: f64, out: &mut TreevOut) {
+    let r1 = p.r0 + p.depth;
+    let mid_r = r1 + 0.5 * SPACING_D;
+    let half_w = tv_half_deg(BRANCH, mid_r);
+    push_arc(out, p, ArcKind::Branch, (r1, mid_r), (p.abs_deg - half_w, p.abs_deg + half_w), BRANCH_H);
+    let pad = tv_half_deg(BRANCH, mid_r - 0.5 * BRANCH);
+    // theta0 = min(0, first), theta1 = max(0, last). The arc always
+    // includes the parent center line.
+    let theta0 = first.min(last).min(0.0);
+    let theta1 = first.max(last).max(0.0);
+    if theta1 - theta0 > 1e-3 {
+        push_arc(
+            out,
+            p,
+            ArcKind::Branch,
+            (mid_r - 0.5 * BRANCH, mid_r + 0.5 * BRANCH),
+            (p.abs_deg + theta0 - pad, p.abs_deg + theta1 + pad),
+            BRANCH_H,
+        );
     }
 }
 
@@ -851,13 +886,6 @@ const EDGE05: f64 = 0.5 * LEAF;
 const PITCH: f64 = 1.5 * LEAF;
 const SPACING_W: f64 = 512.0;
 const SPACING_D: f64 = 2048.0;
-
-fn stamp_arc(arcs: &mut [ArcGeom], grow: Option<(f32, [f32; 3])>) {
-    let Some((s, anchor)) = grow else { return };
-    let Some(arc) = arcs.last_mut() else { return };
-    arc.grow = s;
-    arc.anchor = anchor;
-}
 
 fn tv_leaf_height(node: &Node) -> f64 {
     const EDGE: f64 = 256.0;
@@ -881,34 +909,26 @@ pub(crate) fn tall_file_cap(c_height: f64) -> f64 {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "port-strategy 2.6 turns these into a struct and a LeafShape")]
-fn tv_leaf(
-    node: &Node,
-    r0: f64,
-    dist: f64,
-    abs_deg: f64,
-    z0: f64,
-    full: bool,
-    x_mark: bool,
-    height_mul: f64,
-    boxes: &mut Vec<BoxGeom>,
-    max_r: &mut f64,
-    span: (u64, u64),
-    grow: Option<(f32, [f32; 3])>,
-) {
+/// treev_gldraw_leaf.
+fn tv_leaf(node: &Node, spot: &LeafSpot, shape: LeafShape, grow: Grow, out: &mut TreevOut) {
     const LEAF: f64 = 256.0;
+    let (full, x_mark, height_mul) = match shape {
+        LeafShape::Full => (true, false, 1.0),
+        LeafShape::Opened => (false, true, 1.0),
+        LeafShape::Shrinking(factor) => (true, false, factor),
+    };
     let edge = if full { LEAF } else { 0.875 * LEAF };
     // geometry.c: leaf.height = sqrt(bytes). The camera frames the tallest
     // one, which is what geometry_treev_max_leaf_height is for.
     let height = (if full { tv_leaf_height(node) } else { LEAF / 64.0 }) * height_mul;
-    let theta = abs_deg.to_radians();
-    let r = r0 + dist;
-    *max_r = max_r.max(r + 0.5 * edge);
+    let theta = spot.theta_deg.to_radians();
+    let r = spot.r0 + spot.distance;
+    out.max_r = out.max_r.max(r + 0.5 * edge);
     let collapsed_dir = node.is_dir() && !node.expanded;
-    boxes.push(BoxGeom {
+    out.boxes.push(BoxGeom {
         x: (r * theta.cos()) as f32,
         y: (r * theta.sin()) as f32,
-        z: (z0 + height * 0.5) as f32,
+        z: (spot.z0 + height * 0.5) as f32,
         width: edge as f32,
         depth: edge as f32,
         height: height as f32,
@@ -922,8 +942,8 @@ fn tv_leaf(
         label: full && !x_mark && !node.name.is_empty(),
         x_mark,
         yaw: theta as f32,
-        grow: grow.map(|(s, _)| s).unwrap_or(1.0),
-        anchor: grow.map(|(_, a)| a).unwrap_or([0.0, 0.0, 0.0]),
-        age: file_age(node, span.0, span.1),
+        grow: grow.map_or(1.0, |(s, _)| s),
+        anchor: grow.map_or([0.0, 0.0, 0.0], |(_, a)| a),
+        age: file_age(node, out.span.0, out.span.1),
     });
 }
