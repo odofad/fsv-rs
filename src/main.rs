@@ -29,7 +29,7 @@ mod node;
 mod scan;
 
 #[cfg(test)]
-mod golden;
+mod reference;
 
 use bevy::image::{Image, ImageSampler};
 use bevy::input::mouse::MouseScrollUnit;

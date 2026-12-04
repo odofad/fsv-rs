@@ -482,8 +482,39 @@ pub fn cursor_bar() -> f32 {
     t * t * t * t
 }
 
+/// TreeV in original units, before the view scale.
+/// The reference tests read this; `treev_layout` scales it for the window.
+pub(crate) struct TreevPlacement {
+    pub boxes: Vec<BoxGeom>,
+    pub arcs: Vec<ArcGeom>,
+    pub max_r: f64,
+}
+
 pub fn treev_layout(root: &Node, span: (u64, u64)) -> LayoutResult {
-    // geometry.c treev_init / treev_arrange / treev_build_dir.
+    let TreevPlacement { mut boxes, mut arcs, max_r } = treev_place(root, span);
+
+    let scale = 18.0 / max_r.max(1.0);
+    for b in &mut boxes {
+        b.x = (b.x as f64 * scale) as f32;
+        b.y = (b.y as f64 * scale) as f32;
+        b.z = (b.z as f64 * scale) as f32;
+        b.width = (b.width as f64 * scale) as f32;
+        b.depth = (b.depth as f64 * scale) as f32;
+        b.height = (b.height as f64 * scale) as f32;
+    }
+    for a in &mut arcs {
+        a.r0 = (a.r0 as f64 * scale) as f32;
+        a.r1 = (a.r1 as f64 * scale) as f32;
+        a.y = (a.y as f64 * scale) as f32;
+        a.height = (a.height as f64 * scale) as f32;
+    }
+
+    let (focus, span) = treev_frame(&arcs, &boxes);
+    LayoutResult { boxes, lines: Vec::new(), arcs, span, focus }
+}
+
+/// geometry.c treev_init / treev_arrange / treev_build_dir, in original units.
+pub(crate) fn treev_place(root: &Node, span: (u64, u64)) -> TreevPlacement {
     const SPACING_D: f64 = 2048.0;
     const MIN_CORE: f64 = 8192.0;
     const GROW: f64 = 1.25;
@@ -514,25 +545,7 @@ pub fn treev_layout(root: &Node, span: (u64, u64)) -> LayoutResult {
     } else {
         tv_leaf(root, core, 0.5 * SPACING_D, 90.0, 0.0, true, false, 1.0, &mut boxes, &mut max_r, span, None);
     }
-
-    let scale = 18.0 / max_r.max(1.0);
-    for b in &mut boxes {
-        b.x = (b.x as f64 * scale) as f32;
-        b.y = (b.y as f64 * scale) as f32;
-        b.z = (b.z as f64 * scale) as f32;
-        b.width = (b.width as f64 * scale) as f32;
-        b.depth = (b.depth as f64 * scale) as f32;
-        b.height = (b.height as f64 * scale) as f32;
-    }
-    for a in &mut arcs {
-        a.r0 = (a.r0 as f64 * scale) as f32;
-        a.r1 = (a.r1 as f64 * scale) as f32;
-        a.y = (a.y as f64 * scale) as f32;
-        a.height = (a.height as f64 * scale) as f32;
-    }
-
-    let (focus, span) = treev_frame(&arcs, &boxes);
-    LayoutResult { boxes, lines: Vec::new(), arcs, span, focus }
+    TreevPlacement { boxes, arcs, max_r }
 }
 
 /// First TreeV view looks at the root platform, not the empty core.
@@ -859,16 +872,23 @@ fn stamp_arc(arcs: &mut [ArcGeom], grow: Option<(f32, [f32; 3])>) {
 }
 
 fn tv_leaf_height(node: &Node) -> f64 {
-    // geometry.c uses sqrt(bytes). On a 1999 disk that stayed near the
-    // leaf edge. A few gigabytes is ~100 edges, which hides the platforms.
-    // Same order as sqrt, then a slow climb that stops at 2.4 edges.
     const EDGE: f64 = 256.0;
-    let bytes = represented_bytes(node).max(64.0);
-    let raw = bytes.sqrt();
-    if raw <= EDGE {
-        raw.max(EDGE * 0.2)
+    let raw = represented_bytes(node).max(64.0).sqrt();
+    // The floor of 0.2 edges is not in the C. port-strategy 3.5 removes it.
+    tall_file_cap(raw).max(EDGE * 0.2)
+}
+
+/// README exception "Tall files". geometry.c makes a leaf `sqrt(bytes)` tall.
+/// On a 1999 disk that stayed near the leaf edge; a few gigabytes today is
+/// about 100 edges, which hides the platforms. Up to one edge this returns
+/// the C height. Above it, height climbs 0.18 edges per doubling of the
+/// bytes and stops at 2.4 edges.
+pub(crate) fn tall_file_cap(c_height: f64) -> f64 {
+    const EDGE: f64 = 256.0;
+    if c_height <= EDGE {
+        c_height
     } else {
-        let doublings = (bytes / (EDGE * EDGE)).ln() / std::f64::consts::LN_2;
+        let doublings = 2.0 * (c_height / EDGE).log2();
         (EDGE + doublings * EDGE * 0.18).min(EDGE * 2.4)
     }
 }
