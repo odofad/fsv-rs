@@ -1,0 +1,32 @@
+# Third-party licences
+
+fsv-rs is built from the Rust crates below. Each keeps its own licence, and
+the binary carries their notices here. fsv-rs itself is LGPL-3.0-or-later;
+see COPYING.LESSER and COPYING.
+
+This file is generated from Cargo.lock. Do not edit it by hand. Rebuild it
+after any dependency change:
+
+    scripts/third-party-licences.sh
+
+The fonts that egui bundles, with their own copyright lines, are at the end.
+
+## Summary
+
+{{#each overview}}
+- {{{name}}}: {{count}} {{#if (eq count 1)}}crate{{else}}crates{{/if}}
+{{/each}}
+
+{{#each licenses}}
+## {{{name}}}
+
+Used by:
+{{#each used_by}}
+- {{crate.name}} {{crate.version}}
+{{/each}}
+
+```
+{{{text}}}
+```
+
+{{/each}}

@@ -93,6 +93,8 @@ Order of precedence: the README plan and its Exceptions, then `MAP.md`, then thi
 - The repository carries `COPYING.LESSER` (LGPL 3) and `COPYING` (GPL 3), because the LGPL 3 is written as additions to the GPL 3. `Cargo.toml` says `license = "LGPL-3.0-or-later"`.
 - Every source file carries the header the existing files use: the port's copyright, the upstream copyright line `Copyright (C)1999 Daniel Richard G.` with the fsv files it derives from, and the LGPL 3 notice.
 - A new dependency must have a licence that can be combined with LGPL 3. MIT, Apache-2.0, BSD, Zlib and similar are fine.
+- `deny.toml` lists the licences that can be combined with LGPL 3. `cargo deny check licenses` passes before any dependency change is committed. Widening that list is a decision of its own, in its own commit.
+- `THIRD-PARTY-LICENSES.md` carries the notices of every crate in `Cargo.lock`. After a dependency change, run `scripts/third-party-licences.sh` and commit the result with the change.
 - Add a dependency only when it earns its place. Review its enabled features.
 
 ## 11. Size Limits
@@ -111,6 +113,7 @@ Order of precedence: the README plan and its Exceptions, then `MAP.md`, then thi
 - [ ] No new `unwrap` or `expect` outside tests and invariants
 - [ ] A second copy of a helper was extracted instead
 - [ ] Formatting, refactoring and features are in separate commits
+- [ ] After a dependency change: `cargo deny check licenses` passes and `THIRD-PARTY-LICENSES.md` is regenerated
 
 ---
 
