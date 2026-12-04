@@ -88,7 +88,7 @@ pub(crate) fn treev_place(root: &Node, span: (u64, u64)) -> TreevPlacement {
 
     let mut out = TreevOut { boxes: Vec::new(), arcs: Vec::new(), max_r: core + SPACING_D, span };
     if root.expanded {
-        tv_emit(root, core + SPACING_D, 90.0, 0.0, None, &mut out);
+        tv_emit(root, core + SPACING_D, core + SPACING_D, 90.0, 0.0, None, &mut out);
     } else {
         let spot = LeafSpot { r0: core, distance: 0.5 * SPACING_D, theta_deg: 90.0, z0: 0.0 };
         tv_leaf(root, &spot, LeafShape::Full, None, &mut out);
@@ -142,31 +142,29 @@ fn push_arc(out: &mut TreevOut, p: &Platform, kind: ArcKind, r: (f64, f64), deg:
     });
 }
 
-/// Arc width of this platform, its depth, and the arc taken by expanded children.
-/// A collapsed directory is a leaf on its parent, so it adds no arc.
-fn tv_measure(node: &Node, r0: f64) -> (f64, f64, f64) {
+/// treev_arrange_recursive with treev_reshape_platform: a platform's arc
+/// width, its estimated depth, and the arc its open subdirectories take,
+/// all at the estimated inner radius `r0_est`. The C arranges with the
+/// estimate; treev_build_dir finds the real depth only while drawing,
+/// after the arcs are fixed. A collapsed directory adds no arc.
+fn tv_measure(node: &Node, r0_est: f64) -> (f64, f64, f64) {
     if !node.is_dir() || !node.expanded {
         return (0.0, 0.0, 0.0);
     }
-    let (depth, arc) = tv_fit(node.children.len().max(1), r0);
-    let child_r = r0 + depth + SPACING_D;
+    let (est_depth, arc) = tv_reshape(node.children.len().max(1), r0_est);
+    let child_r_est = r0_est + est_depth + SPACING_D;
     let mut sub = 0.0;
     for child in &node.children {
         if child.is_dir() && child.expanded {
-            let (ca, _, cs) = tv_measure(child, child_r);
+            let (ca, _, cs) = tv_measure(child, child_r_est);
             sub += ca.max(cs) * child.deployment as f64;
         }
     }
-    (arc, depth, sub)
+    (arc, est_depth, sub)
 }
 
-/// Nominal arc from the original cubic, then a depth that actually covers the rows.
-fn tv_fit(n_children: usize, r0: f64) -> (f64, f64) {
-    let (_, arc) = tv_reshape(n_children, r0);
-    let depth = tv_rows_depth(n_children, r0, arc);
-    (depth, arc)
-}
-
+/// treev_reshape_platform: the estimated depth, rounded up to whole rows,
+/// and the arc width, from the cubic, for `n_children` at inner radius `r0`.
 fn tv_reshape(n_children: usize, r0: f64) -> (f64, f64) {
     const PI: f64 = std::f64::consts::PI;
     let n = n_children.max(1) as f64;
@@ -250,7 +248,12 @@ type Grow = Option<(f32, [f32; 3])>;
 /// The open directory being laid out, as `treev_draw_recursive` holds it.
 struct Platform<'a> {
     node: &'a Node,
+    /// Inner radius where the platform is drawn.
     r0: f64,
+    /// Inner radius the C arranged it at, from estimated depths.
+    r0_est: f64,
+    /// treev_reshape_platform's depth, which its subdirectories are arranged from.
+    est_depth: f64,
     abs_deg: f64,
     z0: f64,
     depth: f64,
@@ -293,10 +296,14 @@ const PLATFORM_H: f64 = 320.0;
 const BRANCH_H: f64 = 48.0;
 
 /// treev_draw_recursive for one open directory: platform, wire in, leaves,
-/// open subdirectories, wire out.
-fn tv_emit(node: &Node, r0: f64, abs_deg: f64, z0: f64, grow: Grow, out: &mut TreevOut) {
-    let (depth, arc) = tv_fit(node.children.len().max(1), r0);
-    let p = Platform { node, r0, abs_deg, z0, depth, arc, grow };
+/// open subdirectories, wire out. `r0` is where it is drawn; `r0_est` where
+/// treev_arrange shaped it.
+fn tv_emit(node: &Node, r0: f64, r0_est: f64, abs_deg: f64, z0: f64, grow: Grow, out: &mut TreevOut) {
+    let n = node.children.len().max(1);
+    let (est_depth, arc) = tv_reshape(n, r0_est);
+    // treev_build_dir lays the rows at the drawn radius and writes the real depth.
+    let depth = tv_rows_depth(n, r0, arc);
+    let p = Platform { node, r0, r0_est, est_depth, abs_deg, z0, depth, arc, grow };
     tv_platform(&p, out);
     tv_inbranch(&p, out);
     let leaf_at = tv_build_dir(&p, out);
@@ -377,6 +384,7 @@ fn tv_build_dir(p: &Platform, out: &mut TreevOut) -> Vec<(std::path::PathBuf, [f
 /// relative to this platform, if there are any.
 fn tv_subdirs(p: &Platform, leaf_at: &[(std::path::PathBuf, [f32; 3])], out: &mut TreevOut) -> Option<(f64, f64)> {
     let child_r = p.r0 + p.depth + SPACING_D;
+    let child_r_est = p.r0_est + p.est_depth + SPACING_D;
     let mut first: Option<f64> = None;
     let mut last: Option<f64> = None;
     let mut cursor = -0.5
@@ -385,7 +393,7 @@ fn tv_subdirs(p: &Platform, leaf_at: &[(std::path::PathBuf, [f32; 3])], out: &mu
             .iter()
             .filter(|c| c.is_dir() && c.expanded)
             .map(|c| {
-                let (ca, _, cs) = tv_measure(c, child_r);
+                let (ca, _, cs) = tv_measure(c, child_r_est);
                 ca.max(cs) * c.deployment as f64
             })
             .sum::<f64>();
@@ -393,7 +401,7 @@ fn tv_subdirs(p: &Platform, leaf_at: &[(std::path::PathBuf, [f32; 3])], out: &mu
         if !(child.is_dir() && child.expanded) {
             continue;
         }
-        let (ca, _, cs) = tv_measure(child, child_r);
+        let (ca, _, cs) = tv_measure(child, child_r_est);
         let w = ca.max(cs) * (child.deployment as f64);
         let rel = cursor + 0.5 * w;
         cursor += w;
@@ -404,7 +412,7 @@ fn tv_subdirs(p: &Platform, leaf_at: &[(std::path::PathBuf, [f32; 3])], out: &mu
         } else {
             p.grow
         };
-        tv_emit(child, child_r, p.abs_deg + rel, p.z0, child_grow, out);
+        tv_emit(child, child_r, child_r_est, p.abs_deg + rel, p.z0, child_grow, out);
     }
     Some((first?, last?))
 }

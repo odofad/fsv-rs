@@ -114,7 +114,7 @@ Matches the C:
 
 - MapV, every node, all five fixtures: corners and heights, the row walk, the 256-byte floor, directory own sizes, the root sized from the real byte count.
 - TreeV root platform: inner radius, angle, depth, arc width, including the core radius growing from 8192 to 10240 in `wide`. Child platform depth wherever the arc width still gives the same rows.
-- TreeV leaf positions and +x direction wherever the platform angles match: `small`, `home`, `deep`.
+- TreeV platforms, leaf positions and +x direction in all five fixtures.
 - TreeV leaf edges: 256 for a block, 224 for the flat tile an open directory leaves on its parent.
 - TreeV wires where nothing is opening: the stem in, the stem out, the arc across the open children with its square corners. The C stems are rectangles and the port's are thin arcs; they agree to within a unit at the corners.
 
@@ -132,9 +132,10 @@ Matches the C:
 
 - Small ones (3.7, fixed): a click on a file starts no open animation, and the root is scanned by its real path, as scanfs.c does, so `.` and `..` have names.
 
+- Child platforms (3.8, fixed): each platform is shaped at the radius treev_arrange estimates from its parents' estimated depths, and drawn at the radius their real depths give, as in the C. Every platform, leaf position and +x direction, and every wire where nothing is opening, now matches in all five fixtures.
+
 Differs from the C (port-strategy Phase 3):
 
-- **3.8** A child platform's arc width. `treev_arrange` shapes it at the radius the parent's estimated depth gives (`treev_reshape_platform`). `treev_build_dir` rewrites the parent's depth only afterwards, during the first draw. The port uses the final depth for both. Example: `small` `root/docs`, C 4.9059 degrees, port 4.8171. Every angle that follows from it moves too: sibling platforms, their leaves, the wire arcs. In `wide` the angles are off by up to 1.44 degrees, and each of the 30 narrower platforms needs one more row of leaves, 384 deeper.
 - **3.9** A directory's leaf height. The C takes `sqrt(max(64, own) + subtree)`, the port `sqrt(max(64, own + subtree))`. Example: `small` `root/src`, C 95.73, port 95.39.
 - **3.10** A directory that is opening. The C draws no wires into it, and the parent's arc spans only children that are fully open. It also keeps the flat tile under the shrinking leaf. The port draws a stem into it, counts it in the arc, and has no tile.
 

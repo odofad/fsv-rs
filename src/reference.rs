@@ -200,6 +200,14 @@ impl Report {
         }
     }
 
+    /// Angles in degrees, compared as directions: 196.9 and -163.1 are the same.
+    fn near_angle(&mut self, what: &str, got: f64, want: f64, tol: f64) {
+        let off = (got - want + 540.0).rem_euclid(360.0) - 180.0;
+        if off.is_nan() || off.abs() > tol {
+            self.0.push(format!("{what}: port {got:.4}, C {want:.4}"));
+        }
+    }
+
     fn note(&mut self, line: String) {
         self.0.push(line);
     }
@@ -296,7 +304,7 @@ fn check_treev_platforms(name: &str) {
         let (r0, theta, depth, arc_width, height) = (want[0], want[1], want[3], want[4], want[5]);
         report.near(&format!("{path} inner radius"), f64::from(arc.r0), r0, 0.05);
         report.near(&format!("{path} depth"), f64::from(arc.r1 - arc.r0), depth, 0.05);
-        report.near(&format!("{path} angle"), deg(arc.theta0 + arc.theta1) * 0.5, theta, 1e-3);
+        report.near_angle(&format!("{path} angle"), deg(arc.theta0 + arc.theta1) * 0.5, theta, 1e-3);
         report.near(&format!("{path} arc width"), deg(arc.theta1 - arc.theta0), arc_width, 1e-3);
         report.near(&format!("{path} height (exception)"), f64::from(arc.height), port_platform_height(height), 1e-3);
     }
@@ -334,7 +342,7 @@ fn check_treev_leaf_positions(name: &str) {
         };
         let (x, y) = (f64::from(leaf.x), f64::from(leaf.y));
         report.near(&format!("{path} radius"), x.hypot(y), r, 0.05);
-        report.near(&format!("{path} angle"), y.atan2(x).to_degrees(), theta, 1e-3);
+        report.near_angle(&format!("{path} angle"), y.atan2(x).to_degrees(), theta, 1e-3);
         if let Some(top) = exp.one("treev_top", path) {
             let edge = (top[2] - top[0]).hypot(top[3] - top[1]);
             // A leaf inside a directory that is still opening is drawn smaller by the
@@ -418,8 +426,8 @@ fn check_treev_wires(name: &str) {
             let part = if stem { "stem" } else { "arc" };
             report.near(&format!("{path} {part} inner radius"), f64::from(g.r0), w[2], r_tol);
             report.near(&format!("{path} {part} outer radius"), f64::from(g.r1), w[3], r_tol);
-            report.near(&format!("{path} {part} start angle"), deg(g.theta0), w[4], t_tol);
-            report.near(&format!("{path} {part} end angle"), deg(g.theta1), w[5], t_tol);
+            report.near_angle(&format!("{path} {part} start angle"), deg(g.theta0), w[4], t_tol);
+            report.near_angle(&format!("{path} {part} end angle"), deg(g.theta1), w[5], t_tol);
         }
     }
     report.finish(&format!("treev wires {name}"));
@@ -448,27 +456,27 @@ per_fixture! { check_mapv:
 }
 
 per_fixture! { check_treev_platforms:
-    treev_platforms_small = "small", ignore = "port-strategy 3.8: child platforms are shaped at the parent's final depth, the C at its estimate";
+    treev_platforms_small = "small";
     treev_platforms_home = "home";
-    treev_platforms_deep = "deep", ignore = "port-strategy 3.8: child platforms are shaped at the parent's final depth, the C at its estimate";
-    treev_platforms_wide = "wide", ignore = "port-strategy 3.8: child platforms are shaped at the parent's final depth, the C at its estimate";
-    treev_platforms_half = "half", ignore = "port-strategy 3.8: child platforms are shaped at the parent's final depth, the C at its estimate";
+    treev_platforms_deep = "deep";
+    treev_platforms_wide = "wide";
+    treev_platforms_half = "half";
 }
 
 per_fixture! { check_treev_leaf_positions:
     treev_leaf_positions_small = "small";
     treev_leaf_positions_home = "home";
     treev_leaf_positions_deep = "deep";
-    treev_leaf_positions_wide = "wide", ignore = "port-strategy 3.8: child platforms are shaped at the parent's final depth, the C at its estimate";
-    treev_leaf_positions_half = "half", ignore = "port-strategy 3.8, and 3.10: an opening directory keeps its flat tile in the C";
+    treev_leaf_positions_wide = "wide";
+    treev_leaf_positions_half = "half", ignore = "port-strategy 3.10: an opening directory keeps its flat tile in the C";
 }
 
 per_fixture! { check_treev_leaf_orientation:
     treev_leaf_orientation_small = "small";
     treev_leaf_orientation_home = "home";
     treev_leaf_orientation_deep = "deep";
-    treev_leaf_orientation_wide = "wide", ignore = "port-strategy 3.8: child platforms are shaped at the parent's final depth, the C at its estimate";
-    treev_leaf_orientation_half = "half", ignore = "port-strategy 3.8: child platforms are shaped at the parent's final depth, the C at its estimate";
+    treev_leaf_orientation_wide = "wide";
+    treev_leaf_orientation_half = "half";
 }
 
 per_fixture! { check_treev_leaf_heights:
@@ -483,8 +491,8 @@ per_fixture! { check_treev_wires:
     treev_wires_small = "small";
     treev_wires_home = "home";
     treev_wires_deep = "deep";
-    treev_wires_wide = "wide", ignore = "port-strategy 3.8: child platforms are shaped at the parent's final depth, the C at its estimate";
-    treev_wires_half = "half", ignore = "port-strategy 3.8, and 3.10: no wire into an opening directory";
+    treev_wires_wide = "wide";
+    treev_wires_half = "half", ignore = "port-strategy 3.10: no wire into an opening directory";
 }
 
 /// README exception "Tall files", recorded: the C height and the port's,
