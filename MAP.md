@@ -147,11 +147,12 @@ Kept on purpose (README Exceptions), recorded by tests that show both values:
 - Platform height 320, not 158.2 (`platform_floor_exception_is_recorded`).
 - The C draws a branch as a flat quad on z = 0. The port gives it 48 units of height.
 
-Not compared yet (port-strategy 3.11):
+Compared, still different (port-strategy Phase 5; the tests are written and ignored with the item):
 
-- Camera. The reference has both first views, with near and far. Since Phase 2 the port's are plain functions in `camera.rs` (`first_camera`, `frame_treev`), ready to compare. Near and far now follow the distance, as in camera.c (3.4).
-- Labels. The reference has every MapV and TreeV label box. `labels.rs` works out a label's box while it spawns it, so a function that returns the box comes first. Curved platform names and the fit to the label box are not in.
-- The metanode. The C draws a full circle at the core radius and a stem from it to the root. The port draws neither. This needs a decision: port it, or add it to the Exceptions.
+- **5.1 First view.** fsv opens on where `camera_look_at( root )` comes to rest (`mapv_view`, `treev_view`). Headings match. MapV: the C sits 52.5 degrees up, 639 units away in `small`, aimed halfway up the stack of open directories; the port 48.7 degrees, 731 units, aimed at the base. TreeV: the C sits 30 degrees up, 1995 units away, aimed 0.3 of the way into the root platform less 0.2 of the gap; the port looks nearly straight down (77 degrees) from 2.4 times as far.
+- **5.3 Names.** Positions and heights match: MapV names on the top face, TreeV names on each leaf through the Tall files cap. The room they get does not. The C gives a block 0.8125 of its slant-inset face across and (2 - phi) along; a TreeV leaf 0.875 of the edge (0.8125 for a directory) across and (2 - phi) along. The port gives 0.72 and 0.5 of the whole face. A platform name's line sits about 44 units outside the C's band inside the inner edge.
+
+- **Needs a decision: the metanode.** The C draws a full circle at the core radius and a stem from it to the root. The port draws neither. Port them, or add them to the Exceptions.
 
 Not in the reference:
 

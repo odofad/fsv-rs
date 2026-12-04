@@ -39,7 +39,8 @@ use crate::{coords, layout};
 
 pub fn spawn_screen_label(p: &mut Painter, geom: &layout::BoxGeom, translation: Vec3, scale: Vec3) {
     let shown: String = geom.name.chars().take(24).collect();
-    let (width, depth) = fit_label(scale.x * 0.72, scale.z * 0.5, shown.chars().count());
+    let (room_w, room_d) = block_label_room(scale.x, scale.z);
+    let (width, depth) = fit_label(room_w, room_d, shown.chars().count());
     if shown.is_empty() {
         return;
     }
@@ -49,7 +50,8 @@ pub fn spawn_screen_label(p: &mut Painter, geom: &layout::BoxGeom, translation: 
 
 pub fn spawn_label(p: &mut Painter, geom: &layout::BoxGeom, translation: Vec3, scale: Vec3) {
     let shown: String = geom.name.chars().take(24).collect();
-    let (width, depth) = fit_label(scale.x * 0.72, scale.z * 0.5, shown.chars().count());
+    let (room_w, room_d) = block_label_room(scale.x, scale.z);
+    let (width, depth) = fit_label(room_w, room_d, shown.chars().count());
     if shown.is_empty() {
         return;
     }
@@ -135,22 +137,45 @@ pub fn spawn_curved_label(p: &mut Painter, arc: &layout::ArcGeom) {
     if n == 0 {
         return;
     }
-    let span = (arc.theta1 - arc.theta0).abs().max(0.05);
-    let usable = span * 0.85;
+    let line = curved_label_line(arc, n);
     let wire_top = arc.y + arc.height * (48.0 / 320.0);
-    let glyph = 0.16_f32.min(arc.r0 * usable / n as f32).max(0.04);
-    let r = (arc.r0 - glyph * 0.65).max(0.25);
-    let step = (glyph / r).min(usable / n as f32);
-    let mid = (arc.theta0 + arc.theta1) * 0.5;
-    // text_draw_curved: the first letter at the largest angle, so the
-    // name runs clockwise.
-    let start = mid + step * (n as f32 - 1.0) * 0.5;
     for (i, ch) in chars.into_iter().enumerate() {
         if ch == ' ' {
             continue;
         }
-        let t = start - step * i as f32;
-        let pos = coords::world_polar(r, t, wire_top + 0.03);
-        spawn_flat_label(p, &ch.to_string(), pos, coords::along_curve(t), glyph, glyph, [255, 255, 255, 255]);
+        let t = line.start - line.step * i as f32;
+        let pos = coords::world_polar(line.r, t, wire_top + 0.03);
+        spawn_flat_label(p, &ch.to_string(), pos, coords::along_curve(t), line.glyph, line.glyph, [255, 255, 255, 255]);
     }
+}
+
+/// The room a name has on a block's top face, across and along its text,
+/// in the units of `width` and `depth`. The text is fitted inside it.
+/// mapv_apply_label and treev_apply_label give it differently: see MAP.md.
+pub fn block_label_room(width: f32, depth: f32) -> (f32, f32) {
+    (width * 0.72, depth * 0.5)
+}
+
+/// Where a platform's name runs, in world units: the radius of the text
+/// line, the letter size, the angle per letter and the first letter's angle.
+pub struct CurvedLine {
+    pub r: f32,
+    pub glyph: f32,
+    pub step: f32,
+    pub start: f32,
+}
+
+/// The text line for an `n`-letter name inside `arc`'s inner edge.
+pub fn curved_label_line(arc: &layout::ArcGeom, n: usize) -> CurvedLine {
+    let n = n.max(1) as f32;
+    let span = (arc.theta1 - arc.theta0).abs().max(0.05);
+    let usable = span * 0.85;
+    let glyph = 0.16_f32.min(arc.r0 * usable / n).max(0.04);
+    let r = (arc.r0 - glyph * 0.65).max(0.25);
+    let step = (glyph / r).min(usable / n);
+    let mid = (arc.theta0 + arc.theta1) * 0.5;
+    // text_draw_curved: the first letter at the largest angle, so the
+    // name runs clockwise.
+    let start = mid + step * (n - 1.0) * 0.5;
+    CurvedLine { r, glyph, step, start }
 }

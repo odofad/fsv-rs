@@ -156,7 +156,9 @@ impl Expected {
             }
             let words: Vec<&str> = line.split_whitespace().collect();
             let (kind, path, rest) = match words[0] {
-                "mapv_camera" | "treev_camera" | "treev_core" => (words[0], "", &words[1..]),
+                "mapv_camera" | "treev_camera" | "mapv_view" | "treev_view" | "treev_core" => {
+                    (words[0], "", &words[1..])
+                }
                 "treev_wire" => (words[0], words[1], &words[2..]),
                 _ => (words[0], words[1], &words[2..]),
             };
@@ -444,6 +446,179 @@ fn check_treev_wires(name: &str) {
         }
     }
     report.finish(&format!("treev wires {name}"));
+}
+
+/// The port's first resting view in camera.c's terms: distance in original
+/// units, theta (heading) and phi (elevation) in degrees, and the target
+/// in the C frame: x, y, z for MapV; r, theta, z for TreeV.
+fn port_first_view(name: &str, mode: layout::LayoutMode) -> [f64; 6] {
+    let mut root = fixture(name);
+    let result = layout::layout(&mut root, mode);
+    let focus = crate::coords::world(result.focus[0], result.focus[1], result.focus[2]);
+    let (_, mut orbit) = crate::camera::first_camera(mode, result.span, focus);
+    if matches!(mode, layout::LayoutMode::TreeV) {
+        // apply_frame, once the first layout is in.
+        crate::camera::frame_treev(&mut orbit, focus, result.span);
+    }
+    let unit = f64::from(result.unit);
+    let target = crate::coords::layout(orbit.focus);
+    let (x, y, z) = (f64::from(target.x) / unit, f64::from(target.y) / unit, f64::from(target.z) / unit);
+    let target = match mode {
+        layout::LayoutMode::MapV => [x, y, z],
+        layout::LayoutMode::TreeV => [x.hypot(y), y.atan2(x).to_degrees(), z],
+    };
+    // Yaw 0 looks from the front, which is camera.c's absolute heading 270.
+    // TreeV's heading is relative: absolute = target.theta + theta - 180.
+    let absolute = 270.0 + f64::from(orbit.yaw).to_degrees();
+    let theta = match mode {
+        layout::LayoutMode::MapV => absolute,
+        layout::LayoutMode::TreeV => absolute - target[1] + 180.0,
+    }
+    .rem_euclid(360.0);
+    let phi = -f64::from(orbit.pitch).to_degrees();
+    [f64::from(orbit.distance) / unit, theta, phi, target[0], target[1], target[2]]
+}
+
+/// fsv_set_mode: camera_init, one frame, then camera_look_at( root ). The
+/// view the port opens on against the one fsv comes to rest on.
+fn check_first_view(name: &str, mode: layout::LayoutMode) {
+    let record = match mode {
+        layout::LayoutMode::MapV => "mapv_view",
+        layout::LayoutMode::TreeV => "treev_view",
+    };
+    let exp = Expected::load(name);
+    let want = exp.one(record, "").expect("a view record");
+    let got = port_first_view(name, mode);
+    let mut report = Report::default();
+    let rel = |v: f64| 1e-3 * v.abs().max(1.0);
+    report.near("distance", got[0], want[1], rel(want[1]));
+    report.near_angle("theta (heading)", got[1], want[4], 0.01);
+    report.near("phi (elevation)", got[2], want[5], 0.01);
+    for (i, field) in ["target 1", "target 2", "target 3"].iter().enumerate() {
+        report.near(field, got[3 + i], want[6 + i], rel(want[6 + i]).max(0.5));
+    }
+    report.finish(&format!("{record} {name}"));
+}
+
+#[test]
+#[ignore = "port-strategy 5.1: the first view is not camera.c's yet"]
+fn mapv_first_view_matches_c() {
+    for name in ["small", "home", "deep", "wide", "half"] {
+        check_first_view(name, layout::LayoutMode::MapV);
+    }
+}
+
+#[test]
+#[ignore = "port-strategy 5.1: the first view is not camera.c's yet"]
+fn treev_first_view_matches_c() {
+    for name in ["small", "home", "deep", "wide", "half"] {
+        check_first_view(name, layout::LayoutMode::TreeV);
+    }
+}
+
+/// mapv_apply_label: a name's box on a block's top face, and where it sits.
+fn check_mapv_labels(name: &str) {
+    let mut root = fixture(name);
+    let result = layout::layout(&mut root, layout::LayoutMode::MapV);
+    let unit = f64::from(result.unit);
+    let exp = Expected::load(name);
+    let mut report = Report::default();
+    for (path, want) in exp.all("mapv_label") {
+        let Some(b) = result.boxes.iter().find(|b| key(&b.path) == path && b.label) else {
+            report.note(format!("{path}: C labels it, the port does not"));
+            continue;
+        };
+        let (w, d) = crate::labels::block_label_room(b.width, b.depth);
+        let at = |v: f32| f64::from(v) / unit;
+        report.near(&format!("{path} x"), at(b.x), want[5], 0.5);
+        report.near(&format!("{path} y"), at(b.y), want[6], 0.5);
+        report.near(&format!("{path} z"), at(b.z + 0.5 * b.height), want[7], 0.5);
+        report.near(&format!("{path} room across"), at(w), want[3], 0.5);
+        report.near(&format!("{path} room along"), at(d), want[4], 0.5);
+    }
+    report.finish(&format!("mapv labels {name}"));
+}
+
+/// treev_apply_label, leaf case: the box on a leaf's top face. Heights are
+/// compared above the platform, which is 158.2 in the C and 320 in the
+/// port, and through the Tall files cap.
+fn check_treev_leaf_labels(name: &str) {
+    let placed = layout::treev_place(&fixture(name), (0, 0));
+    let exp = Expected::load(name);
+    let mut report = Report::default();
+    for (path, want) in exp.all("treev_label_leaf") {
+        let Some(b) = placed.boxes.iter().find(|b| key(&b.path) == path && b.label) else {
+            report.note(format!("{path}: C labels it, the port does not"));
+            continue;
+        };
+        let (w, d) = crate::labels::block_label_room(b.width, b.depth);
+        report.near(&format!("{path} x"), f64::from(b.x), want[5], 0.5);
+        report.near(&format!("{path} y"), f64::from(b.y), want[6], 0.5);
+        report.near(
+            &format!("{path} height above the platform"),
+            f64::from(b.z + 0.5 * b.height) - PORT_PLATFORM_HEIGHT,
+            // The name sits on the leaf, so the Tall files cap applies to it too.
+            layout::tall_file_cap(want[7] - C_PLATFORM_HEIGHT),
+            0.5,
+        );
+        report.near(&format!("{path} room across"), f64::from(w), want[3], 0.5);
+        report.near(&format!("{path} room along"), f64::from(d), want[4], 0.5);
+    }
+    report.finish(&format!("treev leaf labels {name}"));
+}
+
+/// treev_apply_label, platform case: the name inside the inner edge, in a
+/// band `dr` deep below radius `r` and `dtheta` wide.
+fn check_treev_platform_labels(name: &str) {
+    let mut root = fixture(name);
+    let result = layout::layout(&mut root, layout::LayoutMode::TreeV);
+    let unit = f64::from(result.unit);
+    let exp = Expected::load(name);
+    let mut report = Report::default();
+    for (path, want) in exp.all("treev_label_platform") {
+        let Some(arc) = result.arcs.iter().find(|a| key(&a.path) == path && !a.branch) else {
+            report.note(format!("{path}: C labels a platform the port does not have"));
+            continue;
+        };
+        let n = arc.name.chars().take(24).count();
+        let line = crate::labels::curved_label_line(arc, n);
+        let (r, dr, dtheta) = (want[0], want[3], want[4]);
+        let line_r = f64::from(line.r) / unit;
+        let glyph = f64::from(line.glyph) / unit;
+        if !(r - dr..=r).contains(&line_r) {
+            report.note(format!("{path} text radius: port {line_r:.1}, C band {:.1} to {r:.1}", r - dr));
+        }
+        report.near(&format!("{path} letter size"), glyph.min(dr), glyph, 1e-6);
+        let span = f64::from(line.step) * n as f64;
+        if span.to_degrees() > dtheta + 1e-6 {
+            report.note(format!("{path} text width: port {:.3} degrees, C at most {dtheta:.3}", span.to_degrees()));
+        }
+    }
+    report.finish(&format!("treev platform labels {name}"));
+}
+
+#[test]
+#[ignore = "port-strategy 5.3: names are not tmaptext.c's yet"]
+fn mapv_labels_match_c() {
+    for name in ["small", "home", "deep", "wide", "half"] {
+        check_mapv_labels(name);
+    }
+}
+
+#[test]
+#[ignore = "port-strategy 5.3: names are not tmaptext.c's yet"]
+fn treev_leaf_labels_match_c() {
+    for name in ["small", "home", "deep", "wide", "half"] {
+        check_treev_leaf_labels(name);
+    }
+}
+
+#[test]
+#[ignore = "port-strategy 5.3: names are not tmaptext.c's yet"]
+fn treev_platform_labels_match_c() {
+    for name in ["small", "home", "deep", "wide", "half"] {
+        check_treev_platform_labels(name);
+    }
 }
 
 // ---- Tests ----------------------------------------------------------------
