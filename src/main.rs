@@ -1095,27 +1095,13 @@ fn click_expand(
     state.fly_from = Some(from_path);
     state.fly_from_pos = from_pos;
     state.fly_from_span = from_span;
-    let open_dir = is_expanded_dir(&state.root, &path);
+    let open_dir = state.root.is_open_dir(&path);
     state.selected = Some(path.clone());
     state.fly_to = Some(path.clone());
     state.dirty = true;
     if !open_dir {
         start_deploy(&mut state, &path, true);
     }
-}
-
-fn is_expanded_dir(node: &node::Node, path: &Path) -> bool {
-    if node.path == path {
-        return node.is_dir() && node.expanded;
-    }
-    node.children.iter().any(|child| is_expanded_dir(child, path))
-}
-
-fn is_dir_path(node: &node::Node, path: &Path) -> bool {
-    if node.path == path {
-        return node.is_dir();
-    }
-    node.children.iter().any(|child| is_dir_path(child, path))
 }
 
 fn ray_aabb(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
@@ -1147,19 +1133,19 @@ struct DeployAnim {
 fn start_deploy(state: &mut AppState, path: &Path, open: bool) {
     let to = if open { 1.0 } else { 0.0 };
     if !matches!(state.mode, layout::LayoutMode::TreeV) {
-        set_expanded(&mut state.root, path, open);
-        set_deployment(&mut state.root, path, to);
+        state.root.set_expanded(path, open);
+        state.root.set_deployment(path, to);
         state.dirty = true;
         return;
     }
-    let current = deployment_of(&state.root, path).unwrap_or(0.0);
+    let current = state.root.find(path).map_or(0.0, |node| node.deployment);
     if open {
-        set_expanded(&mut state.root, path, true);
+        state.root.set_expanded(path, true);
     }
     state.deploys.retain(|d| d.path != path);
     if (current - to).abs() < 0.02 {
-        set_deployment(&mut state.root, path, to);
-        set_expanded(&mut state.root, path, open);
+        state.root.set_deployment(path, to);
+        state.root.set_expanded(path, open);
         state.dirty = true;
         return;
     }
@@ -1183,10 +1169,10 @@ fn step_deploy(time: Res<Time>, mut state: ResMut<AppState>) {
         // colexp.c: open is inverse quadratic, close is quadratic. Half a second.
         let eased = if to >= from { 1.0 - (1.0 - p) * (1.0 - p) } else { p * p };
         let v = if p >= 1.0 { to } else { from + (to - from) * eased };
-        set_deployment(&mut state.root, &path, v);
+        state.root.set_deployment(&path, v);
         if p >= 1.0 {
             if to < 0.5 {
-                set_expanded(&mut state.root, &path, false);
+                state.root.set_expanded(&path, false);
             }
             state.deploys.remove(i);
         } else {
@@ -1194,47 +1180,6 @@ fn step_deploy(time: Res<Time>, mut state: ResMut<AppState>) {
         }
     }
     state.dirty = true;
-}
-
-fn deployment_of(node: &node::Node, path: &Path) -> Option<f32> {
-    if node.path == path {
-        return Some(node.deployment);
-    }
-    for child in &node.children {
-        if let Some(v) = deployment_of(child, path) {
-            return Some(v);
-        }
-    }
-    None
-}
-
-fn set_deployment(node: &mut node::Node, path: &Path, value: f32) -> bool {
-    if node.path == path {
-        node.deployment = value;
-        return true;
-    }
-    for child in &mut node.children {
-        if set_deployment(child, path, value) {
-            return true;
-        }
-    }
-    false
-}
-
-fn set_expanded(node: &mut node::Node, path: &Path, open: bool) -> bool {
-    if node.path == path {
-        if node.is_dir() {
-            node.expanded = open;
-            return true;
-        }
-        return false;
-    }
-    for child in &mut node.children {
-        if set_expanded(child, path, open) {
-            return true;
-        }
-    }
-    false
 }
 
 fn rebuild_layout(
@@ -1282,7 +1227,7 @@ fn fly_to_opened(mut state: ResMut<AppState>, mut orbits: Query<&mut OrbitCamera
     }
     state.fly_to = None;
     state.fly_from = None;
-    let is_dir = is_dir_path(&state.root, &path);
+    let is_dir = state.root.find(&path).is_some_and(node::Node::is_dir);
     let fov = match projections.get_single() {
         Ok(Projection::Perspective(p)) => p.fov,
         _ => std::f32::consts::FRAC_PI_4,
@@ -1414,31 +1359,19 @@ struct FileRow {
     has_sub: bool,
 }
 
-fn find_node<'a>(node: &'a node::Node, path: &Path) -> Option<&'a node::Node> {
-    if node.path == path {
-        return Some(node);
-    }
-    for child in &node.children {
-        if let Some(found) = find_node(child, path) {
-            return Some(found);
-        }
-    }
-    None
-}
-
 /// The directory whose children belong in the file list.
 /// A file points at its parent. Nothing selected means the root.
 fn list_dir<'a>(root: &'a node::Node, selected: Option<&Path>) -> &'a node::Node {
     let Some(path) = selected else {
         return root;
     };
-    let Some(node) = find_node(root, path) else {
+    let Some(node) = root.find(path) else {
         return root;
     };
     if node.is_dir() {
         return node;
     }
-    node.path.parent().and_then(|parent| find_node(root, parent)).unwrap_or(root)
+    node.path.parent().and_then(|parent| root.find(parent)).unwrap_or(root)
 }
 
 fn file_rows(dir: &node::Node) -> Vec<FileRow> {
@@ -1446,16 +1379,7 @@ fn file_rows(dir: &node::Node) -> Vec<FileRow> {
         .children
         .iter()
         .map(|child| {
-            let kind = match child.kind {
-                node::NodeType::Directory => "dir",
-                node::NodeType::File => "file",
-                node::NodeType::Symlink => "link",
-                node::NodeType::Fifo => "fifo",
-                node::NodeType::Socket => "sock",
-                node::NodeType::Char => "char",
-                node::NodeType::Block => "block",
-                node::NodeType::Unknown => "?",
-            };
+            let kind = child.kind.short_name();
             let bytes = if child.is_dir() { child.subtree_size } else { child.size };
             FileRow {
                 name: child.name.clone(),
@@ -1610,7 +1534,7 @@ fn side_panel(
             }
             if ui.button("Up").clicked() {
                 if let Some(path) = state.selected.clone().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
-                    if find_node(&state.root, &path).is_some() {
+                    if state.root.find(&path).is_some() {
                         queue_fly(&mut state, &pickables, path.clone());
                         state.selected = Some(path);
                         state.dirty = true;
@@ -1682,7 +1606,7 @@ fn side_panel(
     if let Some(cmd) = menu {
         apply_menu(&mut state, &pickables, cmd);
     } else if let Some(path) = toggle {
-        let was_open = is_expanded_dir(&state.root, &path);
+        let was_open = state.root.is_open_dir(&path);
         if !was_open {
             queue_fly(&mut state, &pickables, path.clone());
         }
@@ -1690,7 +1614,7 @@ fn side_panel(
         state.selected = Some(path);
     } else if let Some(path) = select {
         queue_fly(&mut state, &pickables, path.clone());
-        let open = is_expanded_dir(&state.root, &path);
+        let open = state.root.is_open_dir(&path);
         if !open {
             start_deploy(&mut state, &path, true);
         }
@@ -1803,7 +1727,7 @@ fn collapse_all(node: &mut node::Node, path: &Path, inside: bool) {
 
 fn show_props(ctx: &egui::Context, state: &mut AppState) {
     let Some(path) = state.props.clone() else { return };
-    let snap = find_node(&state.root, &path).map(|node| {
+    let snap = state.root.find(&path).map(|node| {
         (node.name.clone(), node.kind.clone(), node.size, node.subtree_size, node.children.len(), node.is_dir())
     });
     let Some((name, kind, size, subtree, kids, is_dir)) = snap else {
@@ -1815,7 +1739,7 @@ fn show_props(ctx: &egui::Context, state: &mut AppState) {
     let mut open = true;
     egui::Window::new("Properties").open(&mut open).collapsible(false).resizable(true).show(ctx, |ui| {
         ui.label(egui::RichText::new(&name).strong());
-        ui.label(kind_name(&kind));
+        ui.label(kind.name());
         ui.label(path.display().to_string());
         if is_dir {
             ui.label(format!("Total size  {}", human_size(subtree)));
@@ -1838,19 +1762,6 @@ fn show_props(ctx: &egui::Context, state: &mut AppState) {
     });
     if !open {
         state.props = None;
-    }
-}
-
-fn kind_name(kind: &node::NodeType) -> &'static str {
-    match kind {
-        node::NodeType::Directory => "Directory",
-        node::NodeType::File => "File",
-        node::NodeType::Symlink => "Symlink",
-        node::NodeType::Fifo => "Named pipe",
-        node::NodeType::Socket => "Socket",
-        node::NodeType::Char => "Character device",
-        node::NodeType::Block => "Block device",
-        node::NodeType::Unknown => "Unknown",
     }
 }
 
@@ -1930,16 +1841,7 @@ fn human_size(bytes: u64) -> String {
 
 fn print_tree(node: &node::Node, depth: usize) {
     let indent = "  ".repeat(depth);
-    let kind = match node.kind {
-        node::NodeType::Directory => "dir",
-        node::NodeType::File => "file",
-        node::NodeType::Symlink => "link",
-        node::NodeType::Fifo => "fifo",
-        node::NodeType::Socket => "sock",
-        node::NodeType::Char => "char",
-        node::NodeType::Block => "block",
-        node::NodeType::Unknown => "?",
-    };
+    let kind = node.kind.short_name();
     let exp = if node.expanded { "+" } else { "-" };
     println!("{}{} [{}] {} size={} subtree={}", indent, node.name, kind, exp, node.size, node.subtree_size);
     for child in &node.children {
