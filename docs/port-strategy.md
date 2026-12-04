@@ -6,7 +6,8 @@ The order of work from here. It follows the README plan and the coding rulebook.
 
 - Step 1 of the plan is done. `MAP.md` indexes the picture code. One line in it is wrong: a TreeV leaf is rotated by its full angle in the C, not "a small fraction" of it.
 - Step 2 is done (Phase 1). `tests/c-reference` runs upstream `geometry.c` and `camera.c` unchanged over five fixtures, and `src/reference.rs` checks the Rust against those numbers. The old copied and tautological tests are gone.
-- Step 3 has its answer in `MAP.md`: MapV matches the C everywhere; TreeV has the four differences Phase 3 items 5 and 8 to 10 fix; labels and the camera wait for Phase 2.
+- Step 3 has its answer in `MAP.md`: MapV matches the C everywhere; TreeV has the four differences Phase 3 items 5 and 8 to 10 fix; the camera and labels are compared in 3.11.
+- Phase 2 is done. The code is split by subject, and navigation, picking and the camera are plain functions with tests.
 - Known bugs from the review: leaves rotated the wrong way, both views mirrored, picking by axis-aligned boxes, Back skipping view clicks, camera limits fixed in world units, a full scene rebuild on every animation frame, blank non-ASCII names, a deploy animation on file clicks, an empty root name for `.`.
 
 ## How every change is made
@@ -39,17 +40,17 @@ Done. Tests only, plus one split in `layout.rs` so the tests can read TreeV befo
 
 ## Phase 2. Make the code testable
 
-Refactoring only. The picture does not change. A before-and-after dump of the layout result over the fixtures must match exactly.
+Done. Refactoring only. The picture does not change. Each step was checked by building the full Bevy scene headlessly over the fixtures, both views, several selections and two color modes, and comparing every entity's transform, mesh, material and texture before and after: identical at every step. That check was a throwaway and is not in the repository.
 
 1. **One coordinate function.** `coords.rs` holds the only change from layout coordinates to Bevy coordinates, and the only place a rotation sign is chosen. At first it reproduces today's mapping, mirror and all. Every Bevy position built from layout values goes through it: the `Vec3::new(x, z, y)` in `spawn_geometry`, the polar maths in `arc_mesh`, `arc_focus`, the curved labels and the arc cursor, and the camera focus that `treev_frame` returns. Layout code stays in the C frame and never builds a Bevy vector.
-2. **Navigation as a value.** Selection, history, Back and the fly-from and fly-to bookkeeping move out of `AppState` into a `Nav` struct with methods. Every selection change, from the view, the tree, the list or the menu, calls one method. Systems only call it.
-3. **Camera as functions.** `begin_fly`, `fly_between`, `toggle_birdseye`, `step_fly` and the framing in `apply_frame` become plain functions on a camera pose, in `camera.rs`.
+2. **Navigation as a value.** Selection, history, Back and the fly-from and fly-to bookkeeping move out of `AppState` into a `Nav` struct with methods. Every selection change calls one of them. A view click calls `go_from_view`, which keeps today's behaviour of recording no history; 3.3 makes it `go`.
+3. **Camera as functions.** `begin_fly`, `fly_between`, `toggle_birdseye`, `step_fly`, the first view and the framing in `apply_frame` become plain functions on a camera pose, in `camera.rs`, and so do the manual moves.
 4. **Picking as functions.** The ray tests move to `pick.rs`. One function, used by both click and hover.
-5. **Tree access.** One way to find a node by path. `deployment_of`, `set_deployment`, `set_expanded`, `is_expanded_dir`, `is_dir_path` and `find_node` use it. `NodeType::name()` replaces the three `match` blocks.
-6. **Long argument lists.** `tv_leaf`'s 12 arguments become a struct and a `LeafShape` enum. `push_box`, `raw_arc` and `tv_emit` get structs too. `tv_emit` is split along the C's own functions: platform, rows, in-branch, out-branch.
-7. **Split `main.rs`.** Into `render.rs`, `labels.rs`, `color.rs` and `panel.rs`, one module per commit.
+5. **Tree access.** `Node::find` and `find_mut` replace `deployment_of`, `set_deployment`, `set_expanded`, `is_expanded_dir`, `is_dir_path` and `find_node`. `NodeType::short_name()` and `name()` replace the three `match` blocks.
+6. **Long argument lists.** `tv_leaf`'s 12 arguments become a `LeafSpot` and a `LeafShape` enum. `push_box`, `raw_arc` and `tv_emit` get structs too. `tv_emit` is split along the C's own functions: platform, in-branch, build-dir, subdirectories, out-branch.
+7. **Split `main.rs`.** Into `render.rs`, `labels.rs`, `color.rs`, `panel.rs` and `deploy.rs`; the click, hover and flight systems went to `pick.rs` and `camera.rs`. The moves depended on each other, so they are one commit. `layout.rs` also split into `layout/mapv.rs` and `layout/treev.rs`, so every file is under 800 lines.
 
-After this phase, `main.rs` sets up the app and nothing else.
+`main.rs` now sets up the app and nothing else: 172 lines, from 1,473.
 
 ## Phase 3. Fixes
 
@@ -65,7 +66,7 @@ Each item: failing test, then fix, then `MAP.md`. Items 1 to 4 and 7 are the bug
 8. **Child platform shape.** Shape each child platform at the radius the parent's estimated depth gives, as `treev_arrange` does before `treev_build_dir` rewrites the depth. Un-ignores the `treev_platforms_*`, `treev_leaf_orientation_*` and `treev_wires_wide` tests, and part of `treev_leaf_positions_*`.
 9. **Directory leaf height.** `sqrt(max(64, own) + subtree)`, as `treev_init_recursive` does. Part of `treev_leaf_heights_*`.
 10. **Opening directories.** No wires into a directory until it is fully open, and the parent's arc spans only fully open children. Keep the flat tile under the shrinking leaf. Rest of `treev_wires_half` and `treev_leaf_positions_half`.
-11. **What Phase 2 makes comparable.** Labels and the camera, against the records already in `expected.txt`, in `MAP.md` order. The metanode circle and its stem need a decision first: port them, or record an exception.
+11. **What Phase 2 makes comparable.** The camera first: `camera::first_camera` and `frame_treev` against the `mapv_camera` and `treev_camera` records. Then labels, which first need a function that returns a label's box; today `labels.rs` computes it while spawning. The metanode circle and its stem need a decision first: port them, or record an exception.
 
 ## Phase 4. Performance
 

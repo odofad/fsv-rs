@@ -131,10 +131,10 @@ Kept on purpose (README Exceptions), recorded by tests that show both values:
 - Platform height 320, not 158.2 (`platform_floor_exception_is_recorded`).
 - The C draws a branch as a flat quad on z = 0. The port gives it 48 units of height.
 
-Not compared yet, because the port has no function to compare. Phase 2 moves them out of the renderer:
+Not compared yet (port-strategy 3.11):
 
-- Labels. The reference has every MapV and TreeV label box. The port places names in `main.rs`; curved platform names and the fit to the label box are not in.
-- Camera. The reference has both first views, with near and far. The port's camera lives in `main.rs`. Near and far still follow the engine, as decided to change in 3.4.
+- Camera. The reference has both first views, with near and far. Since Phase 2 the port's are plain functions in `camera.rs` (`first_camera`, `frame_treev`), ready to compare. Near and far still follow the engine, as decided to change in 3.4.
+- Labels. The reference has every MapV and TreeV label box. `labels.rs` works out a label's box while it spawns it, so a function that returns the box comes first. Curved platform names and the fit to the label box are not in.
 - The metanode. The C draws a full circle at the core radius and a stem from it to the root. The port draws neither. This needs a decision: port it, or add it to the Exceptions.
 
 Not in the reference:
