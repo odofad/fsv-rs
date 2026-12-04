@@ -27,6 +27,7 @@
 mod coords;
 mod layout;
 mod node;
+mod pick;
 mod scan;
 
 #[cfg(test)]
@@ -1064,32 +1065,16 @@ fn click_expand(
     let Ok(window) = windows.get_single() else {
         return;
     };
-    let Some(cursor) = window.cursor_position() else {
-        return;
-    };
     let Ok((camera, cam_transform)) = cameras.get_single() else {
         return;
     };
-
-    let Some(ray) = camera.viewport_to_world(cam_transform, cursor).ok() else {
+    let Some(ray) = pick::pointer_ray(window, camera, cam_transform) else {
         return;
     };
-
-    let mut best: Option<(f32, PathBuf, Vec3, Vec3)> = None;
-    for (pick, transform) in &pickables {
-        let half = transform.scale * 0.5;
-        let min = transform.translation - half;
-        let max = transform.translation + half;
-        if let Some(dist) = ray_aabb(ray.origin, *ray.direction, min, max) {
-            if best.as_ref().is_none_or(|(d, _, _, _)| dist < *d) {
-                best = Some((dist, pick.path.clone(), transform.translation, transform.scale));
-            }
-        }
-    }
-
-    let Some((_, path, _, _)) = best else {
+    let Some((_, path)) = pick::nearest(ray, pickables.iter().map(|(p, t)| (p.path.as_path(), t))) else {
         return;
     };
+    let path = path.to_path_buf();
     let from_path = state.selected.clone().unwrap_or_else(|| state.root.path.clone());
     let (from_pos, from_span) = live_place(&pickables, &from_path);
     state.fly_from = Some(from_path);
@@ -1101,25 +1086,6 @@ fn click_expand(
     state.dirty = true;
     if !open_dir {
         start_deploy(&mut state, &path, true);
-    }
-}
-
-fn ray_aabb(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
-    let inv = Vec3::new(
-        if dir.x != 0.0 { 1.0 / dir.x } else { f32::INFINITY },
-        if dir.y != 0.0 { 1.0 / dir.y } else { f32::INFINITY },
-        if dir.z != 0.0 { 1.0 / dir.z } else { f32::INFINITY },
-    );
-    let t1 = (min - origin) * inv;
-    let t2 = (max - origin) * inv;
-    let tmin = t1.min(t2);
-    let tmax = t1.max(t2);
-    let t_near = tmin.x.max(tmin.y).max(tmin.z);
-    let t_far = tmax.x.min(tmax.y).min(tmax.z);
-    if t_near <= t_far && t_far >= 0.0 {
-        Some(t_near.max(0.0))
-    } else {
-        None
     }
 }
 
@@ -1238,18 +1204,7 @@ fn fly_to_opened(mut state: ResMut<AppState>, mut orbits: Query<&mut OrbitCamera
 }
 
 fn live_place(pickables: &Query<(&Pickable, &Transform)>, path: &Path) -> (Vec3, f32) {
-    let mut best: Option<(f32, Vec3, f32)> = None;
-    for (pick, transform) in pickables {
-        if pick.path != path {
-            continue;
-        }
-        let span = transform.scale.x.max(transform.scale.z);
-        let area = transform.scale.x * transform.scale.z;
-        if best.as_ref().is_none_or(|(a, _, _)| area > *a) {
-            best = Some((area, transform.translation, span));
-        }
-    }
-    best.map(|(_, pos, span)| (pos, span.max(0.05))).unwrap_or((Vec3::ZERO, 1.0))
+    pick::place_of(pickables.iter().map(|(p, t)| (p.path.as_path(), t)), path)
 }
 
 fn note_place(state: &mut AppState, path: &Path, translation: Vec3, scale: Vec3) {
@@ -1324,29 +1279,18 @@ fn hover_pick(
     let Ok(window) = windows.get_single() else {
         return;
     };
-    let Some(cursor) = window.cursor_position() else {
+    if window.cursor_position().is_none() {
         state.hovered = None;
         return;
-    };
+    }
     let Ok((camera, cam_transform)) = cameras.get_single() else {
         return;
     };
-    let Some(ray) = camera.viewport_to_world(cam_transform, cursor).ok() else {
+    let Some(ray) = pick::pointer_ray(window, camera, cam_transform) else {
         return;
     };
-
-    let mut best: Option<(f32, PathBuf)> = None;
-    for (pick, transform) in &pickables {
-        let half = transform.scale * 0.5;
-        let min = transform.translation - half;
-        let max = transform.translation + half;
-        if let Some(dist) = ray_aabb(ray.origin, *ray.direction, min, max) {
-            if best.as_ref().is_none_or(|(d, _)| dist < *d) {
-                best = Some((dist, pick.path.clone()));
-            }
-        }
-    }
-    state.hovered = best.map(|(_, path)| path);
+    state.hovered =
+        pick::nearest(ray, pickables.iter().map(|(p, t)| (p.path.as_path(), t))).map(|(_, path)| path.to_path_buf());
 }
 
 struct FileRow {
