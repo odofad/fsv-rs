@@ -27,6 +27,7 @@
 mod camera;
 mod coords;
 mod layout;
+mod nav;
 mod node;
 mod pick;
 mod scan;
@@ -66,7 +67,8 @@ enum Paint {
 struct AppState {
     root: node::Node,
     mode: layout::LayoutMode,
-    selected: Option<PathBuf>,
+    /// Selection, history, and the flight to the selected node.
+    nav: nav::Nav,
     /// Block under the cursor. Readout only, does not rebuild.
     hovered: Option<PathBuf>,
     /// color.c. Directories keep the type color in every mode.
@@ -75,19 +77,6 @@ struct AppState {
     frame: f32,
     focus: Vec3,
     frame_pending: bool,
-    /// Clicked node. The fly starts after the rebuild, at the new spot.
-    fly_to: Option<PathBuf>,
-    /// Folder the camera was on before that click, so the flight starts there.
-    fly_from: Option<PathBuf>,
-    fly_from_pos: Vec3,
-    fly_from_span: f32,
-    fly_from_place: Option<(Vec3, Vec3)>,
-    fly_to_place: Option<(Vec3, Vec3)>,
-    fly_from_area: f32,
-    fly_to_area: f32,
-    /// Nodes the camera has already visited. Back walks this.
-    history: Vec<PathBuf>,
-    backtracking: bool,
     /// Properties window, from the list's right-click menu.
     props: Option<PathBuf>,
     root_input: String,
@@ -124,24 +113,14 @@ fn main() {
                 .add_plugins(DefaultPlugins)
                 .add_plugins(EguiPlugin)
                 .insert_resource(AppState {
+                    nav: nav::Nav::new(root.path.clone()),
                     root,
                     mode,
-                    selected: None,
                     hovered: None,
                     paint: Paint::Type,
                     frame: 36.0,
                     focus: Vec3::ZERO,
                     frame_pending: true,
-                    fly_to: None,
-                    fly_from: None,
-                    fly_from_pos: Vec3::ZERO,
-                    fly_from_span: 1.0,
-                    fly_from_place: None,
-                    fly_to_place: None,
-                    fly_from_area: 0.0,
-                    fly_to_area: 0.0,
-                    history: Vec::new(),
-                    backtracking: false,
                     props: None,
                     root_input,
                     root_error: String::new(),
@@ -205,10 +184,7 @@ fn spawn_geometry(
     materials: &mut ResMut<Assets<StandardMaterial>>,
     images: &mut ResMut<Assets<Image>>,
 ) {
-    state.fly_from_place = None;
-    state.fly_to_place = None;
-    state.fly_from_area = 0.0;
-    state.fly_to_area = 0.0;
+    state.nav.clear_places();
     let result = layout::layout(&mut state.root, state.mode);
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     let folder_mat =
@@ -237,7 +213,7 @@ fn spawn_geometry(
         let mut scale = coords::size(geom.width.max(0.01), geom.depth.max(0.01), geom.height.max(0.01));
         grown(&mut translation, &mut scale, geom.grow, geom.anchor);
         if !geom.x_mark {
-            note_place(state, &geom.path, translation, scale);
+            state.nav.note_place(&geom.path, translation, scale);
         }
 
         commands.spawn((
@@ -287,21 +263,21 @@ fn spawn_geometry(
             }
         }
 
-        if state.selected.as_ref() == Some(&geom.path) && !geom.x_mark {
+        if state.nav.selected.as_ref() == Some(&geom.path) && !geom.x_mark {
             spawn_cursor(commands, cube.clone(), cursor_mat.clone(), translation, scale, geom.yaw);
         }
     }
 
     let root_path = state.root.path.clone();
     for arc in result.arcs {
-        let current = match &state.selected {
+        let current = match &state.nav.selected {
             Some(path) => arc.path == *path,
             None => arc.path == root_path,
         };
         spawn_arc(commands, meshes, materials, images, &arc);
         if !arc.branch {
             let (translation, scale) = arc_focus(&arc);
-            note_place(state, &arc.path, translation, scale);
+            state.nav.note_place(&arc.path, translation, scale);
         }
         if current && !arc.branch {
             spawn_arc_cursor(commands, cube.clone(), cursor_mat.clone(), &arc);
@@ -859,14 +835,8 @@ fn click_expand(
         return;
     };
     let path = path.to_path_buf();
-    let from_path = state.selected.clone().unwrap_or_else(|| state.root.path.clone());
-    let (from_pos, from_span) = live_place(&pickables, &from_path);
-    state.fly_from = Some(from_path);
-    state.fly_from_pos = from_pos;
-    state.fly_from_span = from_span;
+    state.nav.go_from_view(path.clone(), |p| live_place(&pickables, p));
     let open_dir = state.root.is_open_dir(&path);
-    state.selected = Some(path.clone());
-    state.fly_to = Some(path.clone());
     state.dirty = true;
     if !open_dir {
         start_deploy(&mut state, &path, true);
@@ -959,28 +929,22 @@ fn fly_to_opened(
     if state.dirty {
         return;
     }
-    let Some(path) = state.fly_to.clone() else {
+    let Some(flight) = state.nav.ready_flight() else {
         return;
     };
-    let Some((translation, scale)) = state.fly_to_place else {
-        return;
-    };
-    if let Some((from_pos, from_scale)) = state.fly_from_place {
+    let path = flight.to;
+    let (translation, scale) = flight.to_place;
+    if let Some((from_pos, from_scale)) = flight.from_place {
         if let Ok(mut orbit) = orbits.get_single_mut() {
             let new_span = from_scale.x.max(from_scale.z).max(0.05);
-            let old_len = state.fly_from_pos.length();
+            let old_len = flight.from_pos.length();
             let new_len = from_pos.length();
-            let ratio = if old_len > 0.5 && new_len > 0.5 {
-                new_len / old_len
-            } else {
-                new_span / state.fly_from_span.max(0.05)
-            };
+            let ratio =
+                if old_len > 0.5 && new_len > 0.5 { new_len / old_len } else { new_span / flight.from_span.max(0.05) };
             orbit.focus = from_pos;
             orbit.distance = (orbit.distance * ratio).clamp(1.5, 400.0);
         }
     }
-    state.fly_to = None;
-    state.fly_from = None;
     let is_dir = state.root.find(&path).is_some_and(node::Node::is_dir);
     let fov = match projections.get_single() {
         Ok(Projection::Perspective(p)) => p.fov,
@@ -993,18 +957,6 @@ fn fly_to_opened(
 
 fn live_place(pickables: &Query<(&Pickable, &Transform)>, path: &Path) -> (Vec3, f32) {
     pick::place_of(pickables.iter().map(|(p, t)| (p.path.as_path(), t)), path)
-}
-
-fn note_place(state: &mut AppState, path: &Path, translation: Vec3, scale: Vec3) {
-    let area = scale.x * scale.z;
-    if state.fly_from.as_deref() == Some(path) && area >= state.fly_from_area {
-        state.fly_from_area = area;
-        state.fly_from_place = Some((translation, scale));
-    }
-    if state.fly_to.as_deref() == Some(path) && area >= state.fly_to_area {
-        state.fly_to_area = area;
-        state.fly_to_place = Some((translation, scale));
-    }
 }
 
 fn arc_focus(arc: &layout::ArcGeom) -> (Vec3, Vec3) {
@@ -1174,11 +1126,11 @@ fn side_panel(
     let mut changed = false;
     let bird_now = orbits.get_single().map(|o| o.birdseye).unwrap_or(false);
     let mut bird_on = bird_now;
-    let listed = list_dir(&state.root, state.selected.as_deref());
+    let listed = list_dir(&state.root, state.nav.selected.as_deref());
     let list_name = listed.name.clone();
     let rows = file_rows(listed);
     let count = node_count(rows.len());
-    let selected_now = state.selected.clone();
+    let selected_now = state.nav.selected.clone();
     let mut select: Option<PathBuf> = None;
     let mut toggle: Option<PathBuf> = None;
     let mut menu: Option<MenuCmd> = None;
@@ -1212,25 +1164,19 @@ fn side_panel(
                 };
                 changed = true;
             }
-            if ui.button("Back").clicked() && !state.history.is_empty() {
-                if let Some(prev) = state.history.pop() {
-                    state.backtracking = true;
-                    queue_fly(&mut state, &pickables, prev.clone());
-                    state.selected = Some(prev);
-                    state.dirty = true;
-                }
+            if ui.button("Back").clicked() && state.nav.can_go_back() {
+                state.nav.back(|p| live_place(&pickables, p));
+                state.dirty = true;
             }
             if ui.button("Root").clicked() {
                 let path = state.root.path.clone();
-                queue_fly(&mut state, &pickables, path.clone());
-                state.selected = Some(path);
+                state.nav.go(path, |p| live_place(&pickables, p));
                 state.dirty = true;
             }
             if ui.button("Up").clicked() {
-                if let Some(path) = state.selected.clone().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+                if let Some(path) = state.nav.selected.clone().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
                     if state.root.find(&path).is_some() {
-                        queue_fly(&mut state, &pickables, path.clone());
-                        state.selected = Some(path);
+                        state.nav.go(path, |p| live_place(&pickables, p));
                         state.dirty = true;
                     }
                 }
@@ -1262,7 +1208,7 @@ fn side_panel(
         egui::ScrollArea::vertical().id_salt("file_list").max_height((avail - tree_h).max(80.0)).show(ui, |ui| {
             for row in &rows {
                 let text = format!("{:<4}  {:<8}  {}", row.kind, row.size, row.name);
-                let on = state.selected.as_ref() == Some(&row.path);
+                let on = state.nav.selected.as_ref() == Some(&row.path);
                 let resp = ui.selectable_label(on, text);
                 if resp.clicked() {
                     select = Some(row.path.clone());
@@ -1279,10 +1225,9 @@ fn side_panel(
             match scan::scan(Path::new(&state.root_input)) {
                 Ok(root) => {
                     state.root_input = root.path.display().to_string();
+                    state.nav.reset(root.path.clone());
                     state.root = root;
-                    state.selected = None;
                     state.hovered = None;
-                    state.history.clear();
                     state.deploys.clear();
                     state.props = None;
                     state.root_error.clear();
@@ -1301,18 +1246,18 @@ fn side_panel(
         apply_menu(&mut state, &pickables, cmd);
     } else if let Some(path) = toggle {
         let was_open = state.root.is_open_dir(&path);
-        if !was_open {
-            queue_fly(&mut state, &pickables, path.clone());
+        if was_open {
+            state.nav.select(path.clone());
+        } else {
+            state.nav.go(path.clone(), |p| live_place(&pickables, p));
         }
         start_deploy(&mut state, &path, !was_open);
-        state.selected = Some(path);
     } else if let Some(path) = select {
-        queue_fly(&mut state, &pickables, path.clone());
+        state.nav.go(path.clone(), |p| live_place(&pickables, p));
         let open = state.root.is_open_dir(&path);
         if !open {
             start_deploy(&mut state, &path, true);
         }
-        state.selected = Some(path);
         state.dirty = true;
     }
     if changed {
@@ -1361,24 +1306,21 @@ fn fill_menu(ui: &mut egui::Ui, path: &Path, is_dir: bool, expanded: bool, has_s
 fn apply_menu(state: &mut AppState, pickables: &Query<(&Pickable, &Transform)>, cmd: MenuCmd) {
     match cmd {
         MenuCmd::Expand(path) => {
-            queue_fly(state, pickables, path.clone());
+            state.nav.go(path.clone(), |p| live_place(pickables, p));
             start_deploy(state, &path, true);
-            state.selected = Some(path);
         }
         MenuCmd::ExpandAll(path) => {
-            queue_fly(state, pickables, path.clone());
+            state.nav.go(path.clone(), |p| live_place(pickables, p));
             expand_all(&mut state.root, &path, false);
-            state.selected = Some(path);
             state.dirty = true;
         }
         MenuCmd::Collapse(path) => {
             collapse_all(&mut state.root, &path, false);
             start_deploy(state, &path, false);
-            state.selected = Some(path);
+            state.nav.select(path);
         }
         MenuCmd::Look(path) => {
-            queue_fly(state, pickables, path.clone());
-            state.selected = Some(path);
+            state.nav.go(path, |p| live_place(pickables, p));
             state.dirty = true;
         }
         MenuCmd::Props(path) => state.props = Some(path),
@@ -1457,22 +1399,6 @@ fn show_props(ctx: &egui::Context, state: &mut AppState) {
     if !open {
         state.props = None;
     }
-}
-
-fn queue_fly(state: &mut AppState, pickables: &Query<(&Pickable, &Transform)>, path: PathBuf) {
-    let from_path = state.selected.clone().unwrap_or_else(|| state.root.path.clone());
-    if from_path != path {
-        if state.backtracking {
-            state.backtracking = false;
-        } else if state.history.last() != Some(&from_path) {
-            state.history.push(from_path.clone());
-        }
-    }
-    let (from_pos, from_span) = live_place(pickables, &from_path);
-    state.fly_from = Some(from_path);
-    state.fly_from_pos = from_pos;
-    state.fly_from_span = from_span;
-    state.fly_to = Some(path);
 }
 
 fn show_dirs(
