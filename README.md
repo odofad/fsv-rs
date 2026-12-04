@@ -74,6 +74,8 @@ Functions to walk, in order:
 
 ### 2. Golden numbers, no window
 
+Done: `tests/c-reference` produces them from upstream itself, and `src/reference.rs` checks the Rust against them. `MAP.md` has the results.
+
 A Rust test, or a tiny `print` mode, over a fixture of three directories and five files. Compare radii, angles, and heights to the formulas. Do this before changing the picture again.
 
 MapV must show area from size, directory height 384, file height 128, in the original units, before the view scale.
@@ -92,7 +94,7 @@ Camera framing, color modes, names on the faces, open/close motion. DiscV last. 
 
 These stay written down so they are not "fixed" by accident.
 
-- **Tall files.** `leaf.height = sqrt(size)` is the formula. On a modern disk that makes a gigabyte file about a hundred times the platform, and the tree disappears. The port keeps the order of `sqrt` and stops at 2.4 leaf-edges. The fixture is to record both the raw value and the capped value (port-strategy Phase 1).
+- **Tall files.** `leaf.height = sqrt(size)` is the formula. On a modern disk that makes a gigabyte file about a hundred times the platform, and the tree disappears. The port keeps the order of `sqrt` and stops at 2.4 leaf-edges. `tall_file_exception_is_recorded` prints both the C value and the port's for every fixture leaf.
 - **Platform floor.** The C platform is 158.2 tall. The port uses 320 so the slab still reads when the camera goes under it.
 - **Branch height.** The C branch is a flat quad on z = 0, 256 wide. The port gives it 48 of height so the wire is not a sheet.
 - **Age colors.** Default in `color.c` is by type. Age is a switch. Directories keep the type color. The one-week window paints an old archive one color, so the rainbow runs from the oldest file in the tree to the newest. That difference is recorded, not hidden.

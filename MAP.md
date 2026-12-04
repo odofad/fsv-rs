@@ -108,14 +108,36 @@ Wildcards are a third mode. A directory still uses the type color. An unmatched 
 
 ## What the Rust already has, against this map
 
-Checked against `geometry.c` and `camera.c`. These are the results of step 3.
+Checked by `src/reference.rs` against numbers from upstream itself (`tests/c-reference`, mcuelenaere/fsv `4ef9040`), over five fixtures. `cargo test` runs what matches. `cargo test -- --ignored` shows the rest, each with the port-strategy item that fixes it.
 
-- MapV is the C row walk. Area is `(sqrt(max(256, size)) + border)^2`, scaled to the face. Heights 384 and 128 match. Slant ratios match. The extra street gap is gone.
-- The scanned root is height 384. Height 0 belongs to the hidden parent metanode, which we do not build.
-- TreeV leaf height keeps the written cap at 2.4 edges. The fixture still records the raw `sqrt`.
-- A wire is one stem plus one arc across the open children, and that arc includes the parent center line. The root gets the inward stem. It does not get the metanode circle.
-- Platform height is 320, not 158.2. Kept on purpose so the floor reads from below.
-- The C draws a branch as a flat quad on z = 0. The port gives that ribbon 48 units of height so it is visible.
-- Camera field of view is 60 degrees. Near and far still follow the engine, not half the distance and 128 times that.
-- Color starts by type. Age is the switch. The rainbow still runs from the oldest file to the newest, not a one-week window.
-- Names are straight stickers. Curved platform names and the open/close ease are not in yet.
+Matches the C:
+
+- MapV, every node, all five fixtures: corners and heights, the row walk, the 256-byte floor, directory own sizes, the root sized from the real byte count.
+- TreeV root platform: inner radius, angle, depth, arc width, including the core radius growing from 8192 to 10240 in `wide`. Child platform depth wherever the arc width still gives the same rows.
+- TreeV leaf positions and +x direction wherever the platform angles match: `small`, `home`, `deep`.
+- TreeV leaf edges: 256 for a block, 224 for the flat tile an open directory leaves on its parent.
+- TreeV wires where nothing is opening: the stem in, the stem out, the arc across the open children with its square corners. The C stems are rectangles and the port's are thin arcs; they agree to within a unit at the corners.
+
+Differs from the C (port-strategy Phase 3):
+
+- **3.8** A child platform's arc width. `treev_arrange` shapes it at the radius the parent's estimated depth gives (`treev_reshape_platform`). `treev_build_dir` rewrites the parent's depth only afterwards, during the first draw. The port uses the final depth for both. Example: `small` `root/docs`, C 4.9059 degrees, port 4.8171. Every angle that follows from it moves too: sibling platforms, their leaves, the wire arcs. In `wide` the angles are off by up to 1.44 degrees, and each of the 30 narrower platforms needs one more row of leaves, 384 deeper.
+- **3.9** A directory's leaf height. The C takes `sqrt(max(64, own) + subtree)`, the port `sqrt(max(64, own + subtree))`. Example: `small` `root/src`, C 95.73, port 95.39.
+- **3.10** A directory that is opening. The C draws no wires into it, and the parent's arc spans only children that are fully open. It also keeps the flat tile under the shrinking leaf. The port draws a stem into it, counts it in the arc, and has no tile.
+- **3.5** The 51.2 floor on small leaves, as decided.
+
+Kept on purpose (README Exceptions), recorded by tests that show both values:
+
+- Tall files: the C height up to one leaf edge, then the slow climb to 2.4 edges (`tall_file_exception_is_recorded`).
+- Platform height 320, not 158.2 (`platform_floor_exception_is_recorded`).
+- The C draws a branch as a flat quad on z = 0. The port gives it 48 units of height.
+
+Not compared yet, because the port has no function to compare. Phase 2 moves them out of the renderer:
+
+- Labels. The reference has every MapV and TreeV label box. The port places names in `main.rs`; curved platform names and the fit to the label box are not in.
+- Camera. The reference has both first views, with near and far. The port's camera lives in `main.rs`. Near and far still follow the engine, as decided to change in 3.4.
+- The metanode. The C draws a full circle at the core radius and a stem from it to the root. The port draws neither. This needs a decision: port it, or add it to the Exceptions.
+
+Not in the reference:
+
+- Color. The port starts by type and age is the switch. The rainbow runs from the oldest file to the newest, not a one-week window (README exception).
+- The open/close ease over time. The reference has one fixed moment, deployment 0.5.

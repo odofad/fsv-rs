@@ -5,8 +5,8 @@ The order of work from here. It follows the README plan and the coding rulebook.
 ## Where things stand
 
 - Step 1 of the plan is done. `MAP.md` indexes the picture code. One line in it is wrong: a TreeV leaf is rotated by its full angle in the C, not "a small fraction" of it.
-- Step 2 is not done. `golden_map` is a copy of `pack_rects`, so the MapV test compares the Rust with itself. `golden_treev_heights_and_wires` restates constants. No number in the tests came from the C.
-- Step 3 is reported done in `MAP.md`, but it was checked against that copy. Treat it as open.
+- Step 2 is done (Phase 1). `tests/c-reference` runs upstream `geometry.c` and `camera.c` unchanged over five fixtures, and `src/reference.rs` checks the Rust against those numbers. The old copied and tautological tests are gone.
+- Step 3 has its answer in `MAP.md`: MapV matches the C everywhere; TreeV has the four differences Phase 3 items 5 and 8 to 10 fix; labels and the camera wait for Phase 2.
 - Known bugs from the review: leaves rotated the wrong way, both views mirrored, picking by axis-aligned boxes, Back skipping view clicks, camera limits fixed in world units, a full scene rebuild on every animation frame, blank non-ASCII names, a deploy animation on file clicks, an empty root name for `.`.
 
 ## How every change is made
@@ -26,7 +26,7 @@ No behaviour changes.
 
 ## Phase 1. A real reference
 
-Tests only. This is the plan's step 2, done against the C.
+Done. Tests only, plus one split in `layout.rs` so the tests can read TreeV before the view scale. This is the plan's step 2, done against the C.
 
 1. **C harness.** `tests/c-reference/`, pinned to mcuelenaere/fsv `4ef9040`. It copies the arithmetic of the named functions verbatim from `geometry.c` and `camera.c`. GL calls become no-op macros. `GNode` comes from glib, as upstream. A `Makefile` builds it with `cc` and `pkg-config glib-2.0`. It is not part of `cargo test`.
    - MapV: `mapv_init`, `mapv_init_recursive`, `mapv_apply_label` box.
@@ -53,7 +53,7 @@ After this phase, `main.rs` sets up the app and nothing else.
 
 ## Phase 3. Fixes
 
-Each item: failing test, then fix, then `MAP.md`. Items 1 to 4 and 7 are the bugs from the review. Items 5 and 6 carry out the decisions below. Item 8 is the C comparison from Phase 1.
+Each item: failing test, then fix, then `MAP.md`. Items 1 to 4 and 7 are the bugs from the review. Items 5 and 6 carry out the decisions below. Items 8 to 11 are what Phase 1 found against the C; their tests are already written and ignored with the item number.
 
 1. **Coordinates.** Change the coordinate function to a rotation, not a mirror: C `(x, y, z)` to Bevy `(x, z, -y)`. Theta then turns counterclockwise seen from above, as in the C, and a leaf at theta is `Quat::from_rotation_y(theta)` with +X along the radius. This fixes the mirrored views and the leaf rotation together. Tests: a leaf's +X is radial at 0, 45, 67.5, 90 and 120 degrees; MapV's first block lands right and rear; arc meshes and leaves agree on where theta is.
 2. **Picking.** A ray is moved into the leaf's own frame before the box test. A platform is tested as an annular sector: radius, angle, height. Tests with fixed rays, including a click on the empty corner of a platform's bounding box.
@@ -62,7 +62,10 @@ Each item: failing test, then fix, then `MAP.md`. Items 1 to 4 and 7 are the bug
 5. **Leaf height floor.** Small leaves follow the C again: `sqrt(max(64, size))`, so 8 units for the smallest. The tall-file cap above one leaf edge stays as it is. Tests: a 64-byte, a 1 KB and a 2.5 KB file give three different heights; a 1 GB file still stops at 2.4 edges. The README's "Tall files" exception gains one sentence: below one leaf edge the port follows the C.
 6. **One file system.** The scan stays on the file system it starts on, like `du -x`. A mount point inside the tree shows as an empty directory. `--cross-mounts` scans across them, as upstream `scanfs.c` does. Test with a fixture that has a second device. The README's Exceptions gain an entry.
 7. **Small ones.** No deploy animation on a file. The root path is made absolute at startup so `.` has a name. Each with a test.
-8. **The C comparison.** The Phase 1 failures, one function per PR, in `MAP.md` order: MapV pack, MapV label, TreeV init, reshape and arrange, build_dir, wires, TreeV label, camera framing.
+8. **Child platform shape.** Shape each child platform at the radius the parent's estimated depth gives, as `treev_arrange` does before `treev_build_dir` rewrites the depth. Un-ignores the `treev_platforms_*`, `treev_leaf_orientation_*` and `treev_wires_wide` tests, and part of `treev_leaf_positions_*`.
+9. **Directory leaf height.** `sqrt(max(64, own) + subtree)`, as `treev_init_recursive` does. Part of `treev_leaf_heights_*`.
+10. **Opening directories.** No wires into a directory until it is fully open, and the parent's arc spans only fully open children. Keep the flat tile under the shrinking leaf. Rest of `treev_wires_half` and `treev_leaf_positions_half`.
+11. **What Phase 2 makes comparable.** Labels and the camera, against the records already in `expected.txt`, in `MAP.md` order. The metanode circle and its stem need a decision first: port them, or record an exception.
 
 ## Phase 4. Performance
 
