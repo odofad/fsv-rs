@@ -27,6 +27,10 @@
 use std::path::Path;
 
 use bevy::prelude::*;
+use bevy_egui::EguiContexts;
+
+use crate::render::Pickable;
+use crate::{deploy, panel, AppState};
 
 /// The ray from the camera through the pointer, if the pointer is in the window.
 pub fn pointer_ray(window: &Window, camera: &Camera, camera_transform: &GlobalTransform) -> Option<Ray3d> {
@@ -87,6 +91,74 @@ pub fn ray_box(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
     } else {
         None
     }
+}
+
+pub fn click_expand(
+    buttons: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window>,
+    cameras: Query<(&Camera, &GlobalTransform)>,
+    pickables: Query<(&Pickable, &Transform)>,
+    mut state: ResMut<AppState>,
+    mut egui: EguiContexts,
+) {
+    if panel::pointer_over_ui(egui.ctx_mut()) {
+        return;
+    }
+
+    if !buttons.just_pressed(MouseButton::Left) {
+        return;
+    }
+
+    let Ok(window) = windows.get_single() else {
+        return;
+    };
+    let Ok((camera, cam_transform)) = cameras.get_single() else {
+        return;
+    };
+    let Some(ray) = pointer_ray(window, camera, cam_transform) else {
+        return;
+    };
+    let Some((_, path)) = nearest(ray, pickables.iter().map(|(p, t)| (p.path.as_path(), t))) else {
+        return;
+    };
+    let path = path.to_path_buf();
+    state.nav.go_from_view(path.clone(), |p| live_place(&pickables, p));
+    let open_dir = state.root.is_open_dir(&path);
+    state.dirty = true;
+    if !open_dir {
+        deploy::start_deploy(&mut state, &path, true);
+    }
+}
+
+pub fn hover_pick(
+    windows: Query<&Window>,
+    cameras: Query<(&Camera, &GlobalTransform)>,
+    pickables: Query<(&Pickable, &Transform)>,
+    mut state: ResMut<AppState>,
+    mut egui: EguiContexts,
+) {
+    if panel::pointer_over_ui(egui.ctx_mut()) {
+        return;
+    }
+    let Ok(window) = windows.get_single() else {
+        return;
+    };
+    if window.cursor_position().is_none() {
+        state.hovered = None;
+        return;
+    }
+    let Ok((camera, cam_transform)) = cameras.get_single() else {
+        return;
+    };
+    let Some(ray) = pointer_ray(window, camera, cam_transform) else {
+        return;
+    };
+    state.hovered =
+        nearest(ray, pickables.iter().map(|(p, t)| (p.path.as_path(), t))).map(|(_, path)| path.to_path_buf());
+}
+
+pub fn live_place(pickables: &Query<(&Pickable, &Transform)>, path: &Path) -> (Vec3, f32) {
+    place_of(pickables.iter().map(|(p, t)| (p.path.as_path(), t)), path)
 }
 
 #[cfg(test)]

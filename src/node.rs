@@ -152,6 +152,17 @@ impl NodeType {
     }
 }
 
+/// `--print`: the tree as text, one node per line.
+pub fn print_tree(node: &Node, depth: usize) {
+    let indent = "  ".repeat(depth);
+    let kind = node.kind.short_name();
+    let exp = if node.expanded { "+" } else { "-" };
+    println!("{}{} [{}] {} size={} subtree={}", indent, node.name, kind, exp, node.size, node.subtree_size);
+    for child in &node.children {
+        print_tree(child, depth + 1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

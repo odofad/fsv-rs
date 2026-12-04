@@ -37,7 +37,7 @@ use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use bevy_egui::EguiContexts;
 
-use crate::layout;
+use crate::{layout, node, AppState};
 
 struct FlyTo {
     start_focus: Vec3,
@@ -223,7 +223,7 @@ pub fn orbit_camera(
         return;
     };
 
-    let over_ui = crate::pointer_over_ui(egui.ctx_mut());
+    let over_ui = crate::panel::pointer_over_ui(egui.ctx_mut());
 
     let mut delta = Vec2::ZERO;
     for ev in motion.read() {
@@ -259,7 +259,7 @@ pub fn orbit_camera(
     apply_orbit(&mut transform, &orbit);
 }
 
-pub fn apply_frame(mut state: ResMut<crate::AppState>, mut orbits: Query<&mut OrbitCamera>) {
+pub fn apply_frame(mut state: ResMut<AppState>, mut orbits: Query<&mut OrbitCamera>) {
     if !state.frame_pending || state.dirty {
         return;
     }
@@ -321,6 +321,41 @@ pub fn wheel_ticks(ev: &MouseWheel) -> f32 {
     match ev.unit {
         MouseScrollUnit::Line => ev.y,
         MouseScrollUnit::Pixel => ev.y / 60.0,
+    }
+}
+
+/// After the folder has opened and the meshes exist, glide to it.
+pub fn fly_to_opened(
+    mut state: ResMut<AppState>,
+    mut orbits: Query<&mut OrbitCamera>,
+    projections: Query<&Projection>,
+) {
+    if state.dirty {
+        return;
+    }
+    let Some(flight) = state.nav.ready_flight() else {
+        return;
+    };
+    let path = flight.to;
+    let (translation, scale) = flight.to_place;
+    if let Some((from_pos, from_scale)) = flight.from_place {
+        if let Ok(mut orbit) = orbits.get_single_mut() {
+            let new_span = from_scale.x.max(from_scale.z).max(0.05);
+            let old_len = flight.from_pos.length();
+            let new_len = from_pos.length();
+            let ratio =
+                if old_len > 0.5 && new_len > 0.5 { new_len / old_len } else { new_span / flight.from_span.max(0.05) };
+            orbit.focus = from_pos;
+            orbit.distance = (orbit.distance * ratio).clamp(1.5, 400.0);
+        }
+    }
+    let is_dir = state.root.find(&path).is_some_and(node::Node::is_dir);
+    let fov = match projections.get_single() {
+        Ok(Projection::Perspective(p)) => p.fov,
+        _ => std::f32::consts::FRAC_PI_4,
+    };
+    if let Ok(mut orbit) = orbits.get_single_mut() {
+        begin_fly(&mut orbit, translation, scale, is_dir, fov);
     }
 }
 
