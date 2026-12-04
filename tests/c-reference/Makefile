@@ -20,7 +20,7 @@ harness: harness.c gl_record.c record.h camera_part.c config.h upstream/SHA256SU
 	$(CC) $(CFLAGS) $(UPSTREAM_FLAGS) -I. -Iupstream $(GLIB_CFLAGS) -o $@ harness.c gl_record.c $(GLIB_LIBS) -lm
 
 camera_part.c: upstream/camera.c extract.awk
-	awk -v names="field_distance camera_init" -f extract.awk upstream/camera.c > $@
+	awk -v names="field_distance camera_init mapv_camera_theta mapv_camera_phi treev_camera_theta mapv_get_camera_position mapv_look_at treev_get_camera_position treev_look_at" -v defines=1 -f extract.awk upstream/camera.c > $@
 
 expected: harness fixtures.txt
 	./harness fixtures.txt > expected.body

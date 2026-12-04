@@ -32,6 +32,8 @@ boolean dirtree_entry_expanded( GNode *dnode ) { return g_hash_table_contains( e
 boolean about( AboutMesg mesg ) { (void)mesg; return FALSE; }
 void color_assign_recursive( GNode *dnode ) { (void)dnode; }
 void morph_break( double *var ) { (void)var; }
+/* A camera pan lands at once: the reference wants where it comes to rest */
+void morph( double *var, MorphType type, double target_value, double duration ) { (void)type; (void)duration; *var = target_value; }
 double ogl_aspect_ratio( void ) { return 1.0; }
 boolean camera_moving( void ) { return FALSE; }
 void camera_pan_break( void ) { }
@@ -39,7 +41,9 @@ void camera_look_at_full( GNode *node, MorphType mtype, double pan_time_override
 void *xmalloc( size_t size ) { void *p = calloc( 1, size ); if (p == NULL) abort( ); return p; }
 void xfree( void *block ) { free( block ); }
 
-/* The two camera.c functions, cut out unchanged by the Makefile */
+/* camera.c's own constants, field_distance, camera_init and the MapV and
+ * TreeV look-at functions with their helpers, cut out unchanged by the
+ * Makefile */
 #include "camera_part.c"
 
 
@@ -238,16 +242,18 @@ print_mapv( GNode *node )
 		print_mapv( child );
 }
 
+/* record is mapv_camera / treev_camera after camera_init, or mapv_view /
+ * treev_view after the first camera_look_at( root ) has come to rest */
 static void
-print_camera( const char *mode )
+print_camera( const char *mode, const char *record )
 {
 	if (strcmp( mode, "mapv" ) == 0) {
 		MapVCamera *c = MAPV_CAMERA(camera);
-		fprintf( out, "mapv_camera %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n", camera->fov, camera->distance, camera->near_clip, camera->far_clip, camera->theta, camera->phi, c->target.x, c->target.y, c->target.z );
+		fprintf( out, "%s %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n", record, camera->fov, camera->distance, camera->near_clip, camera->far_clip, camera->theta, camera->phi, c->target.x, c->target.y, c->target.z );
 	}
 	else {
 		TreeVCamera *c = TREEV_CAMERA(camera);
-		fprintf( out, "treev_camera %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n", camera->fov, camera->distance, camera->near_clip, camera->far_clip, camera->theta, camera->phi, c->target.r, c->target.theta, c->target.z );
+		fprintf( out, "%s %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n", record, camera->fov, camera->distance, camera->near_clip, camera->far_clip, camera->theta, camera->phi, c->target.r, c->target.theta, c->target.z );
 	}
 }
 
@@ -353,7 +359,10 @@ run_mapv( void )
 	geometry_init( FSV_MAPV );
 	camera_init( FSV_MAPV, TRUE );
 	print_mapv( globals.fstree );
-	print_camera( "mapv" );
+	print_camera( "mapv", "mapv_camera" );
+	/* fsv_set_mode: one frame, then camera_look_at_full( root ) */
+	mapv_look_at( root_dnode, MORPH_SIGMOID, 4.0 );
+	print_camera( "mapv", "mapv_view" );
 	rec_reset( );
 	mapv_draw_recursive( globals.fstree, MAPV_DRAW_GEOMETRY );
 	mapv_draw_recursive( globals.fstree, MAPV_DRAW_LABELS );
@@ -372,12 +381,15 @@ run_treev( GList *half_dirs )
 	}
 	/* fsv sets the camera before the first frame is drawn */
 	camera_init( FSV_TREEV, TRUE );
-	print_camera( "treev" );
+	print_camera( "treev", "treev_camera" );
 	fprintf( out, "treev_core %.6f\n", treev_core_radius );
 	treev_arrange( FALSE );
 	rec_reset( );
 	treev_draw_recursive( globals.fstree, NIL, treev_core_radius, TREEV_DRAW_GEOMETRY_WITH_BRANCHES );
 	print_treev( globals.fstree );
+	/* fsv_set_mode: one frame, then camera_look_at_full( root ) */
+	treev_look_at( root_dnode, MORPH_SIGMOID, 4.0 );
+	print_camera( "treev", "treev_view" );
 	treev_draw_recursive( globals.fstree, NIL, treev_core_radius, TREEV_DRAW_LABELS );
 }
 
