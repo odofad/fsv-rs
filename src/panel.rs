@@ -247,7 +247,7 @@ fn change_root(ui: &mut egui::Ui, state: &mut AppState) {
     ui.label("Change root");
     ui.text_edit_singleline(&mut state.root_input);
     if ui.button("Scan").clicked() {
-        match scan::scan(Path::new(&state.root_input)) {
+        match scan::scan(Path::new(&state.root_input), state.mounts) {
             Ok(root) => {
                 state.root_input = root.path.display().to_string();
                 state.nav.reset(root.path.clone());

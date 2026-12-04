@@ -27,13 +27,41 @@
 use crate::node::{Node, NodeType};
 use jwalk::WalkDir;
 use std::collections::HashMap;
-use std::os::unix::fs::FileTypeExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
-pub fn scan(root: &Path) -> Result<Node, std::io::Error> {
+/// Whether the scan goes into other file systems mounted inside the tree.
+/// README exception "One file system": fsv's scanfs.c always does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mounts {
+    /// Stay on the root's file system. A mount point is an empty directory.
+    #[default]
+    Stay,
+    /// Go into every mount, as upstream does.
+    Cross,
+}
+
+pub fn scan(root: &Path, mounts: Mounts) -> Result<Node, std::io::Error> {
     let mut nodes: HashMap<PathBuf, Node> = HashMap::new();
 
-    for entry in WalkDir::new(root).sort(true) {
+    let walk = WalkDir::new(root).sort(true);
+    let walk = match mounts {
+        Mounts::Cross => walk,
+        Mounts::Stay => {
+            let root_dev = std::fs::metadata(root)?.dev();
+            walk.process_read_dir(move |_, _, _, children| {
+                for entry in children.iter_mut().flatten() {
+                    let other_fs = entry.metadata().is_ok_and(|m| m.dev() != root_dev);
+                    if entry.file_type().is_dir() && other_fs {
+                        // Listed, but not read.
+                        entry.read_children_path = None;
+                    }
+                }
+            })
+        }
+    };
+
+    for entry in walk {
         let entry = entry?;
         let path = entry.path();
 
@@ -126,4 +154,26 @@ fn compute_subtree_size(node: &mut Node) -> u64 {
     }
     node.subtree_size = total;
     total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    /// /dev/pts is a file system of its own inside /dev on Linux. Staying on
+    /// one file system lists it as an empty directory; crossing reads it.
+    #[test]
+    fn a_mount_point_is_empty_unless_crossing() {
+        let dev = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
+        let (top, mount) = (Path::new("/dev"), Path::new("/dev/pts"));
+        if dev(top).is_none() || dev(mount).is_none() || dev(top) == dev(mount) {
+            eprintln!("skipped: /dev/pts is not a separate file system here");
+            return;
+        }
+        let stay = scan(top, Mounts::Stay).expect("scan /dev");
+        assert!(stay.find(mount).expect("the mount point is listed").children.is_empty());
+        let cross = scan(top, Mounts::Cross).expect("scan /dev");
+        assert!(!cross.find(mount).expect("listed").children.is_empty(), "/dev/pts holds at least ptmx");
+    }
 }

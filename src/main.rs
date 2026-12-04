@@ -60,6 +60,9 @@ struct Args {
     print: bool,
     #[arg(long)]
     treev: bool,
+    /// Scan into other file systems mounted inside the tree, as fsv does.
+    #[arg(long)]
+    cross_mounts: bool,
 }
 
 /// Everything the systems share.
@@ -83,6 +86,8 @@ struct AppState {
     root_error: String,
     /// Directories easing open or closed. TreeV only.
     deploys: Vec<deploy::DeployAnim>,
+    /// Whether a scan crosses into other file systems.
+    mounts: scan::Mounts,
     /// World units per original unit in the current layout.
     unit: f32,
     /// Rebuild the meshes. Not Bevy's change flag: writing geometry
@@ -93,7 +98,8 @@ struct AppState {
 fn main() {
     let args = Args::parse();
 
-    match scan::scan(&args.path) {
+    let mounts = if args.cross_mounts { scan::Mounts::Cross } else { scan::Mounts::Stay };
+    match scan::scan(&args.path, mounts) {
         Ok(root) => {
             if args.print {
                 node::print_tree(&root, 0);
@@ -120,6 +126,7 @@ fn main() {
                     root_error: String::new(),
                     deploys: Vec::new(),
                     unit: 1.0,
+                    mounts,
                     dirty: true,
                 })
                 .add_systems(Startup, setup)
