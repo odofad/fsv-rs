@@ -33,6 +33,11 @@ pub fn world(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, z, -y)
 }
 
+/// A Bevy point or direction back in the layout frame, as `(x, y, z)`.
+pub fn layout(v: Vec3) -> Vec3 {
+    Vec3::new(v.x, -v.z, v.y)
+}
+
 /// A point at radius `r` and angle `theta` (radians) in the layout's
 /// ground plane, at height `z`.
 pub fn world_polar(r: f32, theta: f32, z: f32) -> Vec3 {
@@ -73,6 +78,8 @@ mod tests {
         let (x, y, z) = (world(1.0, 0.0, 0.0), world(0.0, 1.0, 0.0), world(0.0, 0.0, 1.0));
         assert!(close(x.cross(y), z), "x cross y is up, as in the C frame");
         assert!(close(z, Vec3::Y), "up is up");
+        let p = Vec3::new(1.0, 2.0, 3.0);
+        assert!(close(layout(world(p.x, p.y, p.z)), p), "layout undoes world");
     }
 
     #[test]

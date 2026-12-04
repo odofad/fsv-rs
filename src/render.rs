@@ -48,6 +48,7 @@ pub struct Painter<'a, 'w, 's> {
 #[derive(Component)]
 pub struct Pickable {
     pub path: PathBuf,
+    pub shape: crate::pick::PickShape,
 }
 
 /// Everything a rebuild despawns.
@@ -119,7 +120,7 @@ pub fn spawn_geometry(
                 ..default()
             })),
             Transform { translation, rotation: coords::yaw(geom.yaw), scale },
-            Pickable { path: geom.path.clone() },
+            Pickable { path: geom.path.clone(), shape: crate::pick::PickShape::Box },
             MapPiece,
         ));
 
@@ -278,7 +279,21 @@ fn spawn_arc(p: &mut Painter, arc: &layout::ArcGeom) {
         MapPiece,
     ));
     if !arc.branch {
-        entity.insert(Pickable { path: arc.path.clone() });
+        // A platform still growing is picked by its box; the arc numbers are
+        // before the grow.
+        let shape = if arc.grow >= 0.999 {
+            crate::pick::PickShape::Sector {
+                r0: arc.r0,
+                r1: arc.r1,
+                theta0: arc.theta0,
+                theta1: arc.theta1,
+                z0: arc.y,
+                z1: arc.y + arc.height.max(0.01),
+            }
+        } else {
+            crate::pick::PickShape::Box
+        };
+        entity.insert(Pickable { path: arc.path.clone(), shape });
     }
     if arc.label && !arc.name.is_empty() && arc.grow >= 0.98 {
         // treev_apply_label, platform case: curved along the inner edge.
