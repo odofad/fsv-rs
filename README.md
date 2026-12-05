@@ -4,6 +4,28 @@ Rust port of [fsv](https://fsv.sourceforge.net/) ([mcuelenaere/fsv](https://gith
 
 Code rules are in [docs/coding-rulebook.md](docs/coding-rulebook.md).
 
+## Status
+
+The layouts are done: every MapV and TreeV number in five test trees matches upstream fsv's own C. Performance on large trees, the first camera view, and how names fit their faces are next. The detail is in [docs/port-strategy.md](docs/port-strategy.md) and [MAP.md](MAP.md).
+
+| Phase | What | State |
+|---|---|---|
+| 0 | Formatting, lints, lock file, docs that disagreed with the code | Done |
+| 1 | A reference built from the C: `tests/c-reference` runs upstream `geometry.c` and `camera.c` unchanged | Done |
+| 2 | Code split by subject; camera, picking and navigation testable without a window | Done |
+| 3 | Fixes: orientation, picking, Back, camera limits, small leaves, one file system, child platforms, opening directories | Done |
+| 4 | Performance: shared meshes and materials, one texture for names, animation without rebuilds, background scan | Next. Measured on Intel, AMD and NVIDIA |
+| 5 | The rest of the port: first view, colors, names, open/close motion, DiscV | After 4 |
+
+Against the C today:
+
+- MapV and TreeV layout, all five fixtures: matches.
+- First view: headings match; distance, elevation and target do not yet (5.1).
+- Names: positions and heights match; the room they get does not yet (5.3).
+- Open question: fsv draws a circle at the TreeV core with a stem to the root. The port does not. To decide: port it, or add it to the Exceptions.
+
+`cargo test` runs what matches. `cargo test -- --ignored` runs the rest, each test naming the item that will fix it.
+
 ## Licence
 
 fsv is Copyright (C)1999 Daniel Richard G. and is free software under the GNU Lesser General Public License, version 2 or any later version. fsv-rs is derived from it and takes up that option: it is licensed under the GNU Lesser General Public License, version 3 or later. The LGPL 3 is a set of additional permissions on the GNU General Public License 3, so both texts are here: [COPYING.LESSER](COPYING.LESSER) and [COPYING](COPYING). Each source file names the fsv files it is derived from.
@@ -18,6 +40,15 @@ For Ubuntu 22.04, 24.04, 26.04, and 26.10, from [ppa:odofad/experimental](https:
 sudo add-apt-repository ppa:odofad/experimental
 sudo apt update
 sudo apt install fsv-rs
+```
+
+## Use
+
+```
+fsv-rs [PATH]                 # MapV of PATH, default the current directory
+fsv-rs --treev [PATH]         # TreeV
+fsv-rs --cross-mounts [PATH]  # also scan file systems mounted inside PATH
+fsv-rs --print [PATH]         # the tree as text, no window
 ```
 
 ## Build from source
@@ -48,13 +79,17 @@ Write an index, one page, from the source. No new drawing in this step.
 |---|---|---|
 | `common.h` | `node.rs` | Node, sizes, per-mode geometry |
 | `scanfs.c` | `scan.rs` | The tree |
-| `geometry.c` MapV | `layout.rs` | Area is size. Dir height 384. File height 128 |
-| `geometry.c` TreeV | `layout.rs` | Platforms, rows, wires, `sqrt(size)` file height |
+| `geometry.c` MapV | `layout/mapv.rs` | Area is size. Dir height 384. File height 128 |
+| `geometry.c` TreeV | `layout/treev.rs` | Platforms, rows, wires, `sqrt(size)` file height |
+| `geometry.c` drawing | `render.rs` | The scene from a layout |
 | `geometry.c` DiscV | later | Incomplete upstream. Last |
-| `camera.c` | `main.rs` | Orbit, fly-to, bird's eye, framing |
-| `color.c` | `main.rs` | Type, age, wildcards. Dirs ignore age |
-| `tmaptext.c` | `main.rs` | Names on the faces |
-| `animation.c`, `colexp.c` | later | Open and close motion |
+| `camera.c` | `camera.rs`, `nav.rs` | Orbit, fly-to, bird's eye, framing, Back |
+| `color.c` | `color.rs` | Type, age, wildcards. Dirs ignore age |
+| `tmaptext.c` | `labels.rs` | Names on the faces |
+| `animation.c`, `colexp.c` | `deploy.rs` | Open and close motion |
+| `dialog.c`, `dirtree.c`, `filelist.c` | `panel.rs` | The side panel, in egui |
+
+`coords.rs` is the one place layout coordinates become Bevy's. `pick.rs` replaces OpenGL selection.
 
 Under each function, the constants it uses and the next function it calls. If a behavior is not on that page, it is not a feature.
 
@@ -74,21 +109,15 @@ Functions to walk, in order:
 
 ### 2. Golden numbers, no window
 
-Done: `tests/c-reference` produces them from upstream itself, and `src/reference.rs` checks the Rust against them. `MAP.md` has the results.
-
-A Rust test, or a tiny `print` mode, over a fixture of three directories and five files. Compare radii, angles, and heights to the formulas. Do this before changing the picture again.
-
-MapV must show area from size, directory height 384, file height 128, in the original units, before the view scale.
-
-TreeV must show platform height 158.2, leaf edge 256, branch width 256, and a wire only where `treev_gldraw_outbranch` runs: from an open directory to a child that is itself open.
+Done. `tests/c-reference` builds upstream `geometry.c` unchanged with stand-ins for OpenGL, runs it on five fixtures, and writes `expected.txt`. `src/reference.rs` builds the same trees and compares the Rust in the original units, before the view scale. Regenerating `expected.txt` needs a C compiler and glib; `cargo test` needs neither.
 
 ### 3. Re-check what we already draw
 
-Same order as the list above. Each function that already has Rust code gets the fixture before any more tweaking. Where the Rust disagrees with the C, the C wins, except the exceptions below.
+Done for the layouts. Each function that had Rust code was checked against the fixtures, and every difference was fixed or written down below. `MAP.md` lists what each fix was. Where the Rust disagrees with the C, the C wins, except the exceptions below.
 
 ### 4. Then the rest
 
-Camera framing, color modes, names on the faces, open/close motion. DiscV last. The PPA stays experimental until the numbers match.
+Performance first, so a real home directory is comfortable. Then camera framing, color modes, names on the faces, open/close motion. DiscV last. The PPA stays experimental until the numbers match.
 
 ## Exceptions
 
