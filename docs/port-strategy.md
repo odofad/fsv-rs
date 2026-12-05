@@ -78,12 +78,26 @@ Each item: failing test, then fix, then `MAP.md`. Items 1 to 4 and 7 are the bug
 
 ## Phase 4. Performance
 
-Needs Phase 2's `render.rs`. Before starting, measure: frame time and rebuild time on a generated tree of 20,000 nodes with one directory opening. The same measurement closes the phase.
+Bevy draws through wgpu, which is Vulkan on Ubuntu, OpenGL where Vulkan is missing. Each fix below lands on a Vulkan cost: draw calls and descriptor sets (4.1), image allocations (4.2), uploads through staging buffers (4.3). The UI thread is the fourth (4.4).
 
-1. **Shared assets.** One unit cube. One slanted mesh per slant pair. One material per color, and the age rainbow quantised to the C's 1024 steps.
-2. **Glyph atlas.** One texture for all names. `font8x8` has Latin, Greek and Hiragana sets beside the basic one, so accented names draw. A missing glyph draws a box, not a gap.
-3. **Animation without rebuild.** Entities are keyed by path. The open/close ease updates their transforms. A rebuild is for a new tree, a new mode or a new color scheme.
-4. **Background scan.** "Change root" scans on a task, shows a count while it runs, and swaps the tree in when done. The old view stays usable until then.
+### Where it is measured
+
+- **Here and in CI**, under Xvfb with lavapipe (Vulkan on the CPU): the picture, and the numbers that are the same on every driver. Draw calls, entities, meshes, materials, textures and pipelines per frame; no spawns during an animation frame. A GitHub Actions job fails the build if these regress. Lavapipe timings mean nothing and are not recorded.
+- **On real hardware**, for frame time and GPU time:
+  - Intel iGPU (Mesa ANV): the baseline. The weakest of the three and the closest to a typical laptop; integrated memory makes wasted images and draw calls cost most.
+  - AMD Radeon (Mesa RADV).
+  - NVIDIA (proprietary driver).
+  - The OpenGL fallback, `WGPU_BACKEND=gl`, on any of them.
+
+### Steps
+
+0. **Measure first.** A `--stats` flag prints, after a few seconds and once an open animation has run: frame time, GPU time per frame (Bevy's render diagnostics, from Vulkan timestamp queries), draw calls, pipelines, and the entity and asset counts. A script generates the test tree: about 20,000 files and directories from a fixed seed, so every run sees the same tree. Run on all three GPUs before any change; the Intel numbers are the baseline. A run on a real home directory too.
+1. **Shared assets.** One unit cube. One slanted mesh per slant pair. One material per color, and the age rainbow quantised to the C's 1024 steps. A small, fixed set of pipelines, so nothing compiles mid-session. Test: asset counts do not grow with the tree.
+2. **Glyph atlas.** One texture for all names. `font8x8` has Latin, Greek and Hiragana sets beside the basic one, so accented names draw. A missing glyph draws a box, not a gap. Test: a fixed texture count, and an accented name draws.
+3. **Animation without rebuild.** Entities are keyed by path. The open/close ease re-runs the layout and updates what moved: the shrinking leaf, the growing platform, the sliding siblings. A rebuild is for a new tree, a new mode or a new color scheme. Test: no spawns during an animation frame, and its last frame identical to a full rebuild.
+4. **Background scan.** "Change root" scans on a task, shows a count while it runs, and swaps the tree in when done. The old view stays usable until then. Test: frames keep coming during a large scan.
+5. **What the numbers show.** Hover tests every piece each frame, the side panel walks the open tree each frame, and a path lookup searches the whole tree. Fixed only if 4.0 shows they matter.
+6. **Measure again.** The same runs on the same three GPUs. The before and after numbers go in this file.
 
 ## Phase 5. The rest of the port
 
